@@ -1039,7 +1039,7 @@
                             {% for payment in latest_fee_income %}
                                 <div class="dashboard-income-row">
                                     <div>
-                                        <div class="dashboard-income-person">{{ payment.student.user.get_full_name|default:payment.student.user.username }}</div>
+                                        <div class="dashboard-income-person">{% if payment.student.user.first_name and payment.student.user.last_name %}{{ payment.student.user.first_name }}&nbsp;{{ payment.student.user.last_name }}{% else %}{{ payment.student.user.get_full_name|default:payment.student.user.username }}{% endif %}</div>
                                         {% if payment.note %}<p class="dashboard-income-note">{{ payment.note|truncatechars:48 }}</p>{% endif %}
                                     </div>
                                     <time class="dashboard-income-date" datetime="{{ payment.payment_date|date:'c' }}">{{ payment.payment_date|date:'d M Y' }}</time>

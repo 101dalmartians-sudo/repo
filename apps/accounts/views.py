@@ -139,7 +139,7 @@ def admin_dashboard(request):
     if not has_ambiguous_financial_period:
         latest_financial_record = FinancialRecord.objects.filter(
             term__in=known_terms,
-            year__gt=0,
+            year=timezone.localdate().year,
         ).annotate(
             term_order=Case(
                 When(term='term3', then=Value(3)),
