@@ -1,10 +1,14 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import AdminProfile
-from apps.students.models import StudentProfile
+from apps.students.models import FinancialRecord, Payment, StudentProfile
 from apps.teachers.models import TeacherProfile
 
 
@@ -151,7 +155,206 @@ class AccountsTests(TestCase):
 
         response = self.client.get(reverse('accounts:admin_dashboard'))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Admin dashboard')
+        self.assertContains(response, 'Dashboard')
+        self.assertContains(response, 'No financial records available.')
+
+    def test_admin_dashboard_financial_metrics_use_chronologically_latest_period(self):
+        admin_user = User.objects.create_user(username='finance_admin', password='password123')
+        AdminProfile.objects.create(user=admin_user, approved=True)
+        self.client.login(username='finance_admin', password='password123')
+
+        first_student_user = User.objects.create_user(username='finance_student1')
+        first_student = StudentProfile.objects.create(
+            user=first_student_user,
+            student_id='F001',
+            current_class='Form 1',
+        )
+        second_student_user = User.objects.create_user(username='finance_student2')
+        second_student = StudentProfile.objects.create(
+            user=second_student_user,
+            student_id='F002',
+            current_class='Form 2',
+        )
+        yesterday = timezone.localdate() - timedelta(days=1)
+        latest_term_record = FinancialRecord.objects.create(
+            student=first_student,
+            term='term3',
+            year=2026,
+            due_date=yesterday,
+            school_tuition=Decimal('1000.00'),
+            tuition_paid=Decimal('250.00'),
+        )
+        historical_record = FinancialRecord.objects.create(
+            student=first_student,
+            term='term1',
+            year=2025,
+            school_tuition=Decimal('900.00'),
+        )
+        FinancialRecord.objects.create(
+            student=second_student,
+            term='term3',
+            year=2026,
+            due_date=yesterday,
+            school_tuition=Decimal('50.00'),
+        )
+        later_created_historical_record = FinancialRecord.objects.create(
+            student=second_student,
+            term='term2',
+            year=2026,
+            school_tuition=Decimal('500.00'),
+        )
+
+        Payment.objects.create(
+            student=first_student,
+            financial_record=historical_record,
+            amount=Decimal('900.00'),
+        )
+        Payment.objects.create(
+            student=first_student,
+            financial_record=latest_term_record,
+            amount=Decimal('150.00'),
+        )
+        Payment.objects.create(
+            student=first_student,
+            financial_record=latest_term_record,
+            amount=Decimal('100.00'),
+        )
+        Payment.objects.create(
+            student=first_student,
+            financial_record=latest_term_record,
+            amount=Decimal('600.00'),
+            status='pending',
+            is_approved=False,
+        )
+        Payment.objects.create(
+            student=first_student,
+            financial_record=latest_term_record,
+            amount=Decimal('400.00'),
+            is_reversed=True,
+        )
+
+        response = self.client.get(reverse('accounts:admin_dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(later_created_historical_record.term, 'term2')
+        self.assertEqual(response.context['current_term'].term, 'term3')
+        self.assertEqual(response.context['current_term'].year, 2026)
+        self.assertEqual(response.context['total_fees_collected'], Decimal('250.00'))
+        self.assertEqual(response.context['total_outstanding'], Decimal('800.00'))
+        self.assertEqual(response.context['overdue_accounts'], 2)
+        self.assertContains(response, 'Term 3 2026')
+        self.assertContains(response, '250.00')
+        self.assertContains(response, '800.00')
+        self.assertEqual(response.content.decode().count('250.00'), 2)
+        self.assertEqual(response.content.decode().count('800.00'), 2)
+
+    def test_admin_dashboard_prioritizes_academic_year_before_term_number(self):
+        admin_user = User.objects.create_user(username='period_admin', password='password123')
+        AdminProfile.objects.create(user=admin_user, approved=True)
+        self.client.login(username='period_admin', password='password123')
+
+        student_user = User.objects.create_user(username='period_student')
+        student = StudentProfile.objects.create(
+            user=student_user,
+            student_id='PERIOD-001',
+            current_class='Form 1',
+        )
+        FinancialRecord.objects.create(student=student, term='term3', year=2026)
+        latest_year_record = FinancialRecord.objects.create(
+            student=student,
+            term='term1',
+            year=2027,
+        )
+
+        response = self.client.get(reverse('accounts:admin_dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['current_term'], latest_year_record)
+
+    def test_admin_dashboard_does_not_guess_for_unknown_term_values(self):
+        admin_user = User.objects.create_user(username='ambiguous_admin', password='password123')
+        AdminProfile.objects.create(user=admin_user, approved=True)
+        self.client.login(username='ambiguous_admin', password='password123')
+
+        student_user = User.objects.create_user(username='ambiguous_student')
+        student = StudentProfile.objects.create(
+            user=student_user,
+            student_id='AMBIGUOUS-001',
+            current_class='Form 1',
+        )
+        record = FinancialRecord.objects.create(student=student, term='term1', year=2026)
+        FinancialRecord.objects.filter(pk=record.pk).update(term='semester-a')
+
+        response = self.client.get(reverse('accounts:admin_dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['current_term'])
+        self.assertTrue(response.context['has_ambiguous_financial_period'])
+        self.assertContains(response, 'Term data needs review.')
+
+        FinancialRecord.objects.filter(pk=record.pk).update(term='term1', year=0)
+        response = self.client.get(reverse('accounts:admin_dashboard'))
+
+        self.assertIsNone(response.context['current_term'])
+        self.assertTrue(response.context['has_ambiguous_financial_period'])
+
+    def test_admin_dashboard_shows_latest_four_effective_payment_records(self):
+        admin_user = User.objects.create_user(username='payment_admin', password='password123')
+        AdminProfile.objects.create(user=admin_user, approved=True)
+        self.client.login(username='payment_admin', password='password123')
+
+        student_user = User.objects.create_user(
+            username='payment_student',
+            first_name='Taylor',
+            last_name='Moyo',
+        )
+        student = StudentProfile.objects.create(
+            user=student_user,
+            student_id='P001',
+            current_class='Form 1',
+        )
+        record = FinancialRecord.objects.create(
+            student=student,
+            term='term1',
+            year=2026,
+            school_tuition=Decimal('1000.00'),
+        )
+        payment_dates = [
+            timezone.now() - timedelta(days=offset)
+            for offset in range(5)
+        ]
+        payments = [
+            Payment.objects.create(
+                student=student,
+                financial_record=record,
+                amount=Decimal('100.00') + offset,
+                payment_date=payment_date,
+            )
+            for offset, payment_date in enumerate(payment_dates)
+        ]
+        Payment.objects.create(
+            student=student,
+            financial_record=record,
+            amount=Decimal('999.00'),
+            payment_date=timezone.now() + timedelta(days=1),
+            status='pending',
+            is_approved=False,
+        )
+        Payment.objects.create(
+            student=student,
+            financial_record=record,
+            amount=Decimal('888.00'),
+            payment_date=timezone.now() + timedelta(days=1),
+            is_reversed=True,
+        )
+
+        response = self.client.get(reverse('accounts:admin_dashboard'))
+
+        latest_payment_ids = [
+            payment.pk for payment in response.context['latest_fee_income']
+        ]
+        self.assertEqual(latest_payment_ids, [payment.pk for payment in payments[:4]])
+        self.assertContains(response, 'Taylor Moyo')
 
     def test_admin_pending_approval_shows_pending_page(self):
         user = User.objects.create_user(username='admin2', password='password123')

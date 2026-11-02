@@ -7,15 +7,14 @@ from django.urls import reverse
 from django.http import HttpResponseRedirect
 from django.contrib.auth.models import User
 
-
 from decimal import Decimal
 
-from django.db.models import F, Q, Sum
+from django.db.models import Case, F, IntegerField, Q, Sum, Value, When
 from django.utils import timezone
 
-from apps.finance.models import Budget, Expense, Income
+from apps.finance.services import FinancialService
 from apps.news.forms import HomepageInquiryForm
-from apps.students.models import StudentProfile, FinancialRecord, Payment, AttendanceRecord
+from apps.students.models import StudentProfile, FinancialRecord, AttendanceRecord
 from apps.teachers.models import TeacherProfile
 from apps.notifications.models import Notification
 from apps.news.models import (
@@ -131,38 +130,69 @@ def admin_dashboard(request):
         return redirect('accounts:accounts_home')
 
     total_students = StudentProfile.objects.filter(approved=True).count()
-    total_fees_collected = FinancialRecord.objects.aggregate(
-        total=Sum(F('transport_paid') + F('tuition_paid'))
-    )['total'] or Decimal('0.00')
-    outstanding_records = FinancialRecord.objects.filter(Q(transport_balance__gt=0) | Q(tuition_balance__gt=0))
-    total_outstanding = outstanding_records.aggregate(total=Sum(F('transport_balance') + F('tuition_balance')))['total'] or Decimal('0.00')
-    term_income = FinancialRecord.objects.values('term', 'year').annotate(
-        total_paid=Sum(F('transport_paid') + F('tuition_paid'))
-    ).order_by('-year', 'term')[:6]
+    known_terms = [term for term, _ in FinancialRecord.TERM_CHOICES]
+    has_ambiguous_financial_period = (
+        FinancialRecord.objects.exclude(term__in=known_terms).exists()
+        or FinancialRecord.objects.filter(year__lte=0).exists()
+    )
+    latest_financial_record = None
+    if not has_ambiguous_financial_period:
+        latest_financial_record = FinancialRecord.objects.filter(
+            term__in=known_terms,
+            year__gt=0,
+        ).annotate(
+            term_order=Case(
+                When(term='term3', then=Value(3)),
+                When(term='term2', then=Value(2)),
+                When(term='term1', then=Value(1)),
+                output_field=IntegerField(),
+            )
+        ).order_by('-year', '-term_order', '-pk').first()
+    total_fees_collected = None
+    total_outstanding = None
+    overdue_accounts = None
+
+    if latest_financial_record:
+        current_period_records = FinancialRecord.objects.filter(
+            term=latest_financial_record.term,
+            year=latest_financial_record.year,
+        )
+        total_fees_collected = FinancialService.get_effective_payments().filter(
+            financial_record__term=latest_financial_record.term,
+            financial_record__year=latest_financial_record.year,
+        ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        outstanding_records = current_period_records.filter(
+            Q(transport_balance__gt=0) | Q(tuition_balance__gt=0)
+        )
+        total_outstanding = outstanding_records.aggregate(
+            total=Sum(F('transport_balance') + F('tuition_balance'))
+        )['total'] or Decimal('0.00')
+        overdue_accounts = outstanding_records.filter(
+            due_date__lt=timezone.now().date()
+        ).values('student_id').distinct().count()
+
+    latest_fee_income = FinancialService.get_effective_payments().select_related(
+        'student__user'
+    ).order_by('-payment_date', '-created_at', '-pk')[:4]
     attendance_rate = AttendanceRecord.objects.filter(status='present').count()
     attendance_total = AttendanceRecord.objects.count() or 1
     attendance_percentage = (attendance_rate / attendance_total) * 100 if attendance_total else 0
-    overdue_accounts = outstanding_records.filter(due_date__lt=timezone.now().date()).count()
-    total_budget = Budget.objects.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    total_admin_expenses = Expense.objects.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    total_other_income = Income.objects.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    total_income = total_fees_collected + total_other_income
-    finance_remaining_budget = total_budget - total_admin_expenses
-    finance_net_profit = total_income - total_admin_expenses
+    notifications_count = Notification.objects.filter(
+        recipient=request.user,
+        is_read=False,
+    ).count()
 
     return render(request, 'accounts/admin_dashboard.html', {
         'admin_profile': admin_profile,
-        'notifications': Notification.objects.filter(recipient=request.user).order_by('-timestamp')[:10],
+        'notifications_count': notifications_count,
         'total_students': total_students,
         'total_fees_collected': total_fees_collected,
         'total_outstanding': total_outstanding,
-        'term_income': term_income,
+        'current_term': latest_financial_record,
+        'has_ambiguous_financial_period': has_ambiguous_financial_period,
+        'latest_fee_income': latest_fee_income,
         'attendance_percentage': attendance_percentage,
         'overdue_accounts': overdue_accounts,
-        'total_budget': total_budget,
-        'total_admin_expenses': total_admin_expenses,
-        'finance_remaining_budget': finance_remaining_budget,
-        'finance_net_profit': finance_net_profit,
         'reporting_metrics': BiWeeklyReportService.get_admin_metrics(),
     })
 

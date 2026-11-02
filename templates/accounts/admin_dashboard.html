@@ -1,138 +1,1108 @@
 {% extends 'base.html' %}
-{% load static %}
+
+{% block body_class %}dashboard-body{% endblock %}
+{% block site_header %}{% endblock %}
+{% block main_class %}dashboard-main-frame{% endblock %}
+{% block site_footer %}{% endblock %}
 
 {% block content %}
-<div class="mx-auto max-w-3xl rounded-3xl bg-white p-8 shadow-lg shadow-slate-200">
-    <h1 class="text-3xl font-semibold text-slate-900">Admin dashboard</h1>
-    <p class="mt-3 text-slate-600">Welcome, {{ admin_profile.user.username }}. This is your admin control area.</p>
+<style>
+    .dashboard-body {
+        background: #f4f6fa;
+        color: #202431;
+        font-family: 'Inter', sans-serif;
+    }
 
-    <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="rounded-3xl bg-slate-50 p-6 shadow-sm border border-slate-200">
-            <p class="text-sm text-slate-500">Approved students</p>
-            <p class="mt-3 text-3xl font-semibold text-slate-900">{{ total_students }}</p>
-        </div>
-        <div class="rounded-3xl bg-slate-50 p-6 shadow-sm border border-slate-200">
-            <p class="text-sm text-slate-500">Total fees collected</p>
-            <p class="mt-3 text-3xl font-semibold text-emerald-700">{{ total_fees_collected|floatformat:2 }}</p>
-        </div>
-        <div class="rounded-3xl bg-slate-50 p-6 shadow-sm border border-slate-200">
-            <p class="text-sm text-slate-500">Outstanding balance</p>
-            <p class="mt-3 text-3xl font-semibold text-rose-600">{{ total_outstanding|floatformat:2 }}</p>
-        </div>
-        <div class="rounded-3xl bg-slate-50 p-6 shadow-sm border border-slate-200">
-            <p class="text-sm text-slate-500">Overdue accounts</p>
-            <p class="mt-3 text-3xl font-semibold text-amber-700">{{ overdue_accounts }}</p>
-        </div>
-    </div>
+    .dashboard-main-frame {
+        width: 100%;
+        max-width: none;
+        min-height: 100vh;
+        margin: 0;
+        padding: 0;
+    }
 
-    <div class="mt-8 grid gap-4 sm:grid-cols-2">
-        <a href="{% url 'finance:finance_dashboard' %}" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300 sm:col-span-2">
-            <div class="flex items-start justify-between gap-4">
-                <div>
-                    <p class="text-lg font-semibold">Finance</p>
-                    <p class="mt-2 text-sm text-slate-600">Budget oversight, expenses, profit and loss, and monthly reports for administrators only.</p>
-                </div>
-                <div class="grid gap-2 text-right text-sm text-slate-600 sm:grid-cols-2 sm:text-left">
-                    <div>
-                        <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Budget</p>
-                        <p class="text-base font-semibold text-slate-900">{{ total_budget|floatformat:2 }}</p>
-                    </div>
-                    <div>
-                        <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Expenses</p>
-                        <p class="text-base font-semibold text-slate-900">{{ total_admin_expenses|floatformat:2 }}</p>
-                    </div>
-                    <div>
-                        <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Remaining</p>
-                        <p class="text-base font-semibold text-slate-900">{{ finance_remaining_budget|floatformat:2 }}</p>
-                    </div>
-                    <div>
-                        <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Net P/L</p>
-                        <p class="text-base font-semibold {% if finance_net_profit >= 0 %}text-emerald-700{% else %}text-rose-600{% endif %}">{{ finance_net_profit|floatformat:2 }}</p>
-                    </div>
-                </div>
+    .admin-dashboard {
+        --dashboard-red: #a30000;
+        --dashboard-burgundy: #57000e;
+        --dashboard-text: #202431;
+        --dashboard-muted: #657087;
+        --dashboard-border: #e2e6ee;
+        min-height: 100vh;
+    }
+
+    .dashboard-sidebar {
+        position: fixed;
+        z-index: 20;
+        inset: 0 auto 0 0;
+        display: flex;
+        width: 250px;
+        flex-direction: column;
+        background: linear-gradient(180deg, #57000e 0%, #780014 100%);
+        color: #fff;
+        padding: 24px 14px;
+    }
+
+    .dashboard-brand {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 11px;
+        min-height: 88px;
+        margin-bottom: 22px;
+        border-radius: 14px;
+        background: #fff;
+        padding: 10px;
+        text-decoration: none;
+    }
+
+    .dashboard-brand-mark {
+        flex: 0 0 44px;
+    }
+
+    .dashboard-brand-name {
+        display: block;
+        color: var(--dashboard-red);
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        line-height: 1.15;
+    }
+
+    .dashboard-brand-subtitle {
+        display: block;
+        margin-top: 2px;
+        color: #334155;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.13em;
+        line-height: 1.4;
+        text-transform: uppercase;
+    }
+
+    .dashboard-nav {
+        display: grid;
+        gap: 7px;
+    }
+
+    .dashboard-nav-link {
+        display: flex;
+        min-height: 46px;
+        align-items: center;
+        gap: 13px;
+        border-radius: 11px;
+        padding: 10px 12px;
+        color: rgba(255, 255, 255, 0.9);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.3;
+        text-decoration: none;
+        transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+    }
+
+    .dashboard-nav-link svg {
+        width: 21px;
+        height: 21px;
+        flex: 0 0 21px;
+    }
+
+    .dashboard-nav-link:hover,
+    .dashboard-nav-link:focus-visible,
+    .dashboard-nav-link[aria-current="page"] {
+        background: #c41632;
+        color: #fff;
+    }
+
+    .dashboard-nav-link:hover {
+        transform: translateX(2px);
+    }
+
+    .dashboard-nav-link:focus-visible,
+    .dashboard-mobile-menu summary:focus-visible,
+    .dashboard-topbar a:focus-visible,
+    .dashboard-action:focus-visible {
+        outline: 3px solid rgba(255, 255, 255, 0.75);
+        outline-offset: 3px;
+    }
+
+    .dashboard-main {
+        min-height: 100vh;
+        margin-left: 250px;
+    }
+
+    .dashboard-topbar {
+        position: sticky;
+        z-index: 10;
+        top: 0;
+        display: flex;
+        min-height: 72px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        border-bottom: 1px solid var(--dashboard-border);
+        background: rgba(255, 255, 255, 0.96);
+        padding: 12px 26px;
+        backdrop-filter: blur(12px);
+    }
+
+    .dashboard-topbar-title,
+    .dashboard-topbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+    }
+
+    .dashboard-topbar-title {
+        font-size: 17px;
+        font-weight: 700;
+    }
+
+    .dashboard-topbar-actions {
+        color: var(--dashboard-text);
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .dashboard-topbar a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .dashboard-mobile-menu {
+        display: none;
+        position: relative;
+    }
+
+    .dashboard-mobile-menu summary {
+        display: grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border: 1px solid var(--dashboard-border);
+        border-radius: 10px;
+        color: var(--dashboard-text);
+        cursor: pointer;
+        list-style: none;
+    }
+
+    .dashboard-mobile-menu summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .dashboard-mobile-menu nav {
+        position: absolute;
+        top: 48px;
+        left: 0;
+        display: grid;
+        width: min(290px, calc(100vw - 32px));
+        gap: 4px;
+        border: 1px solid var(--dashboard-border);
+        border-radius: 14px;
+        background: #fff;
+        padding: 10px;
+        box-shadow: 0 16px 38px rgba(32, 36, 49, 0.16);
+    }
+
+    .dashboard-mobile-menu nav a {
+        border-radius: 9px;
+        padding: 11px 12px;
+        color: var(--dashboard-text);
+        font-size: 14px;
+        text-decoration: none;
+    }
+
+    .dashboard-mobile-menu nav a:hover,
+    .dashboard-mobile-menu nav a:focus-visible {
+        background: #fff1f2;
+        color: var(--dashboard-red);
+    }
+
+    .dashboard-notifications {
+        position: relative;
+        display: grid;
+        width: 39px;
+        height: 39px;
+        place-items: center;
+        border-radius: 10px;
+    }
+
+    .dashboard-notifications:hover {
+        background: #f3f4f6;
+    }
+
+    .dashboard-notifications svg {
+        width: 22px;
+        height: 22px;
+    }
+
+    .dashboard-notification-count {
+        position: absolute;
+        top: 0;
+        right: 0;
+        display: grid;
+        min-width: 17px;
+        height: 17px;
+        place-items: center;
+        border: 2px solid #fff;
+        border-radius: 999px;
+        background: #c41632;
+        color: #fff;
+        font-size: 10px;
+        line-height: 1;
+    }
+
+    .dashboard-user {
+        max-width: 210px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dashboard-signout {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        gap: 8px;
+        border-radius: 9px;
+        background: var(--dashboard-red);
+        padding: 9px 14px;
+        color: #fff !important;
+        transition: background-color 160ms ease;
+    }
+
+    .dashboard-signout:hover {
+        background: #7d0015;
+    }
+
+    .dashboard-signout svg {
+        width: 17px;
+        height: 17px;
+    }
+
+    .dashboard-content {
+        width: min(100%, 1500px);
+        margin: 0 auto;
+        padding: 25px 24px 36px;
+    }
+
+    .dashboard-welcome {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        margin-bottom: 21px;
+        border-left: 5px solid var(--dashboard-red);
+        padding: 1px 0 2px 18px;
+    }
+
+    .dashboard-welcome h1 {
+        margin: 0;
+        color: var(--dashboard-text);
+        font-size: clamp(26px, 3vw, 36px);
+        font-weight: 800;
+        letter-spacing: -0.045em;
+        line-height: 1.16;
+    }
+
+    .dashboard-welcome p {
+        margin: 5px 0 0;
+        color: var(--dashboard-muted);
+        font-size: 16px;
+    }
+
+    .dashboard-period {
+        flex: 0 0 auto;
+        border: 1px solid #f1c6ce;
+        border-radius: 999px;
+        background: #fff5f6;
+        padding: 8px 12px;
+        color: #7b1022;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .dashboard-section {
+        margin-top: 18px;
+    }
+
+    .dashboard-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 13px;
+    }
+
+    .dashboard-card,
+    .dashboard-panel,
+    .dashboard-quick-card {
+        border: 1px solid var(--dashboard-border);
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 5px 16px rgba(30, 41, 59, 0.065);
+    }
+
+    .dashboard-stat-card {
+        display: grid;
+        min-width: 0;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 13px;
+        padding: 17px 16px;
+    }
+
+    .dashboard-stat-icon,
+    .dashboard-panel-icon {
+        display: grid;
+        width: 52px;
+        height: 52px;
+        flex: 0 0 52px;
+        place-items: center;
+        border-radius: 13px;
+        background: #fff0f2;
+        color: var(--dashboard-red);
+    }
+
+    .dashboard-stat-icon svg,
+    .dashboard-panel-icon svg {
+        width: 28px;
+        height: 28px;
+    }
+
+    .dashboard-stat-card h2 {
+        margin: 1px 0 2px;
+        color: var(--dashboard-text);
+        font-size: 15px;
+        font-weight: 750;
+        line-height: 1.25;
+    }
+
+    .dashboard-stat-description {
+        min-height: 34px;
+        margin: 0;
+        color: var(--dashboard-muted);
+        font-size: 12px;
+        line-height: 1.4;
+    }
+
+    .dashboard-stat-value {
+        margin: 8px 0 0;
+        color: var(--dashboard-text);
+        font-size: clamp(23px, 2.2vw, 31px);
+        font-weight: 800;
+        letter-spacing: -0.035em;
+        line-height: 1.15;
+        white-space: nowrap;
+    }
+
+    .dashboard-stat-value--green {
+        color: #16834a;
+    }
+
+    .dashboard-stat-value--red {
+        color: #c51625;
+    }
+
+    .dashboard-stat-value--orange {
+        color: #e58a17;
+    }
+
+    .dashboard-stat-unavailable {
+        margin-top: 5px;
+        color: #854d0e;
+        font-size: 12px;
+        line-height: 1.35;
+    }
+
+    .dashboard-quick-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .dashboard-quick-card {
+        display: flex;
+        min-height: 125px;
+        flex-direction: column;
+        padding: 15px 15px 13px;
+        color: var(--dashboard-text);
+        text-decoration: none;
+        transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+    }
+
+    .dashboard-quick-card:hover {
+        transform: translateY(-2px);
+        border-color: #efb8c2;
+        box-shadow: 0 10px 22px rgba(30, 41, 59, 0.1);
+    }
+
+    .dashboard-quick-card svg {
+        width: 28px;
+        height: 28px;
+        margin-bottom: 8px;
+        color: var(--dashboard-red);
+    }
+
+    .dashboard-quick-title {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 14px;
+        font-weight: 750;
+        line-height: 1.25;
+    }
+
+    .dashboard-quick-title svg {
+        width: 17px;
+        height: 17px;
+        flex: 0 0 17px;
+        margin: 0;
+        color: #606a7b;
+    }
+
+    .dashboard-quick-card p {
+        margin: 5px 0 0;
+        color: var(--dashboard-muted);
+        font-size: 11px;
+        line-height: 1.4;
+    }
+
+    .dashboard-lower-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr) minmax(0, 1.14fr);
+        gap: 13px;
+        align-items: stretch;
+    }
+
+    .dashboard-panel {
+        min-width: 0;
+        padding: 17px;
+    }
+
+    .dashboard-panel-heading {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        margin-bottom: 13px;
+    }
+
+    .dashboard-panel-icon {
+        width: 42px;
+        height: 42px;
+        flex-basis: 42px;
+        border-radius: 11px;
+        background: var(--dashboard-red);
+        color: #fff;
+    }
+
+    .dashboard-panel-icon svg {
+        width: 23px;
+        height: 23px;
+    }
+
+    .dashboard-panel-heading h2 {
+        margin: 0;
+        color: var(--dashboard-text);
+        font-size: 17px;
+        font-weight: 750;
+        line-height: 1.2;
+    }
+
+    .dashboard-panel-heading p {
+        margin: 3px 0 0;
+        color: var(--dashboard-muted);
+        font-size: 12px;
+        line-height: 1.35;
+    }
+
+    .dashboard-income-list {
+        display: grid;
+        gap: 7px;
+    }
+
+    .dashboard-income-row {
+        display: grid;
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 10px;
+        border: 1px solid #edf0f4;
+        border-radius: 11px;
+        padding: 9px 10px;
+    }
+
+    .dashboard-income-person {
+        overflow: hidden;
+        color: var(--dashboard-text);
+        font-size: 13px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dashboard-income-note {
+        overflow: hidden;
+        margin: 2px 0 0;
+        color: var(--dashboard-muted);
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dashboard-income-date {
+        color: var(--dashboard-muted);
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .dashboard-income-amount {
+        color: var(--dashboard-text);
+        font-size: 13px;
+        font-weight: 750;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dashboard-empty {
+        margin: 16px 0 4px;
+        color: var(--dashboard-muted);
+        font-size: 13px;
+    }
+
+    .dashboard-finance-list {
+        display: grid;
+        gap: 0;
+    }
+
+    .dashboard-finance-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid #e8ebf0;
+        padding: 12px 1px;
+    }
+
+    .dashboard-finance-row:last-child {
+        border-bottom: 0;
+        padding-bottom: 2px;
+    }
+
+    .dashboard-finance-label {
+        color: var(--dashboard-text);
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    .dashboard-finance-period {
+        display: block;
+        margin-top: 3px;
+        color: var(--dashboard-muted);
+        font-size: 11px;
+        font-weight: 400;
+    }
+
+    .dashboard-finance-value {
+        color: var(--dashboard-text);
+        font-size: 16px;
+        font-weight: 800;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dashboard-finance-value--green {
+        color: #16834a;
+    }
+
+    .dashboard-finance-value--red {
+        color: #c51625;
+    }
+
+    .dashboard-finance-value--orange {
+        color: #e58a17;
+    }
+
+    .dashboard-school-overview {
+        display: grid;
+        grid-template-columns: minmax(105px, 0.85fr) minmax(0, 1.15fr);
+        gap: 15px;
+        align-items: center;
+        min-height: 175px;
+    }
+
+    .dashboard-attendance {
+        display: grid;
+        width: min(100%, 130px);
+        aspect-ratio: 1;
+        place-items: center;
+        margin: 0 auto;
+        border-radius: 50%;
+        background: conic-gradient(#c41632 var(--attendance-value), #e5e7eb 0);
+    }
+
+    .dashboard-attendance::before {
+        width: 78%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: #fff;
+        content: '';
+        grid-area: 1 / 1;
+    }
+
+    .dashboard-attendance-value {
+        z-index: 1;
+        grid-area: 1 / 1;
+        color: var(--dashboard-text);
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+    }
+
+    .dashboard-report-stats {
+        display: grid;
+        gap: 8px;
+        border-left: 1px solid var(--dashboard-border);
+        padding-left: 15px;
+    }
+
+    .dashboard-report-stats h3 {
+        margin: 0 0 2px;
+        color: var(--dashboard-text);
+        font-size: 13px;
+        font-weight: 750;
+    }
+
+    .dashboard-report-stat {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--dashboard-muted);
+        font-size: 12px;
+    }
+
+    .dashboard-report-stat strong {
+        color: var(--dashboard-text);
+        font-size: 13px;
+    }
+
+    @media (max-width: 1240px) {
+        .dashboard-summary-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .dashboard-quick-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .dashboard-lower-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .dashboard-panel:last-child {
+            grid-column: 1 / -1;
+        }
+    }
+
+    @media (max-width: 760px) {
+        .dashboard-sidebar {
+            display: none;
+        }
+
+        .dashboard-main {
+            margin-left: 0;
+        }
+
+        .dashboard-topbar {
+            min-height: 62px;
+            gap: 10px;
+            padding: 10px 14px;
+        }
+
+        .dashboard-topbar-title {
+            gap: 9px;
+            font-size: 16px;
+        }
+
+        .dashboard-mobile-menu {
+            display: block;
+        }
+
+        .dashboard-topbar-actions {
+            gap: 8px;
+            font-size: 12px;
+        }
+
+        .dashboard-user {
+            max-width: 115px;
+        }
+
+        .dashboard-signout {
+            min-height: 38px;
+            padding: 8px 10px;
+        }
+
+        .dashboard-content {
+            padding: 20px 14px 28px;
+        }
+
+        .dashboard-welcome {
+            align-items: flex-start;
+        }
+
+        .dashboard-welcome p {
+            font-size: 14px;
+        }
+
+        .dashboard-period {
+            max-width: 155px;
+            border-radius: 12px;
+            font-size: 11px;
+            line-height: 1.35;
+        }
+
+        .dashboard-lower-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .dashboard-panel:last-child {
+            grid-column: auto;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .dashboard-topbar {
+            flex-wrap: wrap;
+        }
+
+        .dashboard-summary-grid,
+        .dashboard-quick-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .dashboard-stat-card {
+            grid-template-columns: 46px minmax(0, 1fr);
+            padding: 14px;
+        }
+
+        .dashboard-stat-icon {
+            width: 46px;
+            height: 46px;
+        }
+
+        .dashboard-stat-icon svg {
+            width: 24px;
+            height: 24px;
+        }
+
+        .dashboard-stat-description {
+            min-height: 0;
+        }
+
+        .dashboard-stat-value {
+            font-size: 25px;
+        }
+
+        .dashboard-quick-card {
+            min-height: 105px;
+        }
+
+        .dashboard-welcome {
+            display: block;
+        }
+
+        .dashboard-period {
+            display: inline-block;
+            max-width: none;
+            margin-top: 12px;
+        }
+
+        .dashboard-income-row {
+            grid-template-columns: minmax(0, 1fr) auto;
+        }
+
+        .dashboard-income-date {
+            grid-column: 1;
+        }
+
+        .dashboard-income-amount {
+            grid-column: 2;
+            grid-row: 1 / span 2;
+        }
+
+        .dashboard-school-overview {
+            grid-template-columns: minmax(90px, 0.8fr) minmax(0, 1.2fr);
+            gap: 10px;
+        }
+
+        .dashboard-report-stats {
+            padding-left: 10px;
+        }
+    }
+</style>
+
+<div class="admin-dashboard">
+    <aside class="dashboard-sidebar" aria-label="Administrator navigation">
+        <a href="{% url 'accounts:admin_dashboard' %}" class="dashboard-brand" aria-label="ASPIRE Academy dashboard">
+            <span class="dashboard-brand-mark flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-50 to-white text-academy shadow-sm ring-1 ring-rose-100">
+                <svg viewBox="0 0 24 24" fill="currentColor" class="h-7 w-7 text-[color:var(--academy-red)]" aria-hidden="true">
+                    <path d="M12 2 3 5.75v5.89c0 5.2 3.57 9.96 9 10.36 5.43-.4 9-5.16 9-10.36V5.75L12 2Zm0 4.1 6 2.5v3.12c0 3.9-2.44 7.25-6 7.72-3.56-.47-6-3.82-6-7.72V8.6l6-2.5Z"/>
+                    <path d="M12 7.3a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z"/>
+                </svg>
+            </span>
+            <span class="leading-tight">
+                <span class="dashboard-brand-name">ASPIRE</span>
+                <span class="dashboard-brand-subtitle">Academy Portal</span>
+            </span>
+        </a>
+
+        <nav class="dashboard-nav">
+            <a href="{% url 'accounts:admin_dashboard' %}" class="dashboard-nav-link" aria-current="page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+                <span>Dashboard</span>
+            </a>
+            <a href="{% url 'finance:finance_dashboard' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="9" cy="5" rx="6" ry="3"/><path d="M3 5v4c0 1.7 2.7 3 6 3 .8 0 1.5-.1 2.2-.2M3 9v4c0 1.7 2.7 3 6 3 .8 0 1.5-.1 2.2-.2M3 13v4c0 1.7 2.7 3 6 3 .8 0 1.5-.1 2.2-.2M15 10c3.3 0 6-1.3 6-3s-2.7-3-6-3M15 14c3.3 0 6-1.3 6-3s-2.7-3-6-3-6 1.3-6 3 2.7 3 6 3Zm0 0v6c3.3 0 6-1.3 6-3v-6"/></svg>
+                <span>Finance</span>
+            </a>
+            <a href="{% url 'accounts:admin_approvals' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4m8-4v4M7 12l3 3 7-7"/></svg>
+                <span>Pending Approvals</span>
+            </a>
+            <a href="{% url 'accounts:manage_profiles' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 11v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>Student &amp; Teacher Profiles</span>
+            </a>
+            <a href="{% url 'manage_news' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h6v5H7zm9 0h1m-1 4h1M7 16h10"/></svg>
+                <span>Manage News</span>
+            </a>
+            <a href="{% url 'reports:admin_reports_dashboard' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M6 17v-6h3v6m3 0V7h3v10m3 0V4h3v13"/></svg>
+                <span>Bi-Weekly Reporting</span>
+            </a>
+            <a href="/admin/" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" transform="translate(-1 -2)"/></svg>
+                <span>Django Admin</span>
+            </a>
+        </nav>
+    </aside>
+
+    <div class="dashboard-main">
+        <header class="dashboard-topbar">
+            <div class="dashboard-topbar-title">
+                <details class="dashboard-mobile-menu">
+                    <summary aria-label="Open dashboard navigation">
+                        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    </summary>
+                    <nav aria-label="Dashboard navigation">
+                        <a href="{% url 'accounts:admin_dashboard' %}">Dashboard</a>
+                        <a href="{% url 'finance:finance_dashboard' %}">Finance</a>
+                        <a href="{% url 'accounts:admin_approvals' %}">Pending Approvals</a>
+                        <a href="{% url 'accounts:manage_profiles' %}">Student &amp; Teacher Profiles</a>
+                        <a href="{% url 'manage_news' %}">Manage News</a>
+                        <a href="{% url 'reports:admin_reports_dashboard' %}">Bi-Weekly Reporting</a>
+                        <a href="/admin/">Django Admin</a>
+                    </nav>
+                </details>
+                <span>Dashboard</span>
             </div>
-        </a>
-        <a href="{% url 'accounts:admin_approvals' %}" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300">
-            <p class="text-lg font-semibold">Pending approvals</p>
-            <p class="mt-2 text-sm text-slate-600">Review and approve admin signup requests.</p>
-        </a>
-        <a href="{% url 'accounts:manage_profiles' %}" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300">
-            <p class="text-lg font-semibold">Manage student & teacher profiles</p>
-            <p class="mt-2 text-sm text-slate-600">Approve, edit, or reject student and teacher accounts.</p>
-        </a>
-        <a href="{% url 'manage_news' %}" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300">
-            <p class="text-lg font-semibold">Manage News</p>
-            <p class="mt-2 text-sm text-slate-600">Create, edit, or delete news posts with images and documents.</p>
-        </a>
-        <a href="{% url 'reports:admin_reports_dashboard' %}" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300">
-            <p class="text-lg font-semibold">Bi-Weekly Reporting</p>
-            <p class="mt-2 text-sm text-slate-600">Review submitted reports, approve, publish, and archive progress communication.</p>
-        </a>
-        <a href="/admin/" class="rounded-3xl border border-slate-200 bg-slate-50 px-6 py-5 text-left shadow-sm transition hover:border-slate-300">
-            <p class="text-lg font-semibold">Django admin</p>
-            <p class="mt-2 text-sm text-slate-600">Open the built-in Django admin site for advanced management.</p>
-        </a>
-    </div>
+            <div class="dashboard-topbar-actions">
+                <a class="dashboard-notifications" href="{% url 'notifications_index' %}" aria-label="Notifications{% if notifications_count %}, {{ notifications_count }} unread{% endif %}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/><path d="M19 3v4m-2-2h4"/></svg>
+                    {% if notifications_count %}<span class="dashboard-notification-count">{{ notifications_count }}</span>{% endif %}
+                </a>
+                <span class="dashboard-user">{{ request.user.get_full_name|default:request.user.username }}</span>
+                <a href="{% url 'accounts:logout' %}" class="dashboard-signout">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>
+                    <span>Sign out</span>
+                </a>
+            </div>
+        </header>
 
-    <div class="mt-8 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        <div class="rounded-3xl bg-white p-6 shadow-lg shadow-slate-200">
-            <h2 class="text-xl font-semibold mb-5">Latest term income</h2>
-            {% if term_income %}
-                <div class="space-y-4">
-                    {% for item in term_income %}
-                        <div class="rounded-3xl border border-slate-200 p-4">
-                            <div class="flex items-center justify-between gap-4">
-                                <div>
-                                    <p class="text-sm text-slate-500">{{ item.term|title }} {{ item.year }}</p>
-                                    <p class="text-lg font-semibold text-slate-900">{{ item.total_paid|floatformat:2 }}</p>
+        <main class="dashboard-content">
+            <section class="dashboard-welcome" aria-labelledby="dashboard-welcome-heading">
+                <div>
+                    <h1 id="dashboard-welcome-heading">Good Evening, {{ request.user.get_full_name|default:request.user.username }}</h1>
+                    <p>Welcome to the ASPIRE Academy Portal</p>
+                </div>
+                <div class="dashboard-period">
+                    Financial period:
+                    {% if current_term %}{{ current_term.get_term_display }} {{ current_term.year }}{% elif has_ambiguous_financial_period %}Unavailable — term data needs review{% else %}Unavailable{% endif %}
+                </div>
+            </section>
+
+            <section class="dashboard-section dashboard-summary-grid" aria-label="School and financial summary">
+                <article class="dashboard-card dashboard-stat-card">
+                    <span class="dashboard-stat-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m2 9 10-5 10 5-10 5L2 9Z"/><path d="M6 11v5c3.5 3 8.5 3 12 0v-5M22 9v6"/></svg>
+                    </span>
+                    <div>
+                        <h2>Approved Students</h2>
+                        <p class="dashboard-stat-description">Approved student records</p>
+                        <p class="dashboard-stat-value">{{ total_students }}</p>
+                    </div>
+                </article>
+
+                <article class="dashboard-card dashboard-stat-card">
+                    <span class="dashboard-stat-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v5c0 1.7 3.6 3 8 3 1.3 0 2.5-.1 3.6-.4M4 10v5c0 1.7 3.6 3 8 3m8-9c0 1.7-3.6 3-8 3s-8-1.3-8-3m16 0V5m-8 8v6c0 1.7 1.8 3 4 3s4-1.3 4-3v-6m0 0c0 1.7-1.8 3-4 3s-4-1.3-4-3 1.8-3 4-3 4 1.3 4 3Z"/></svg>
+                    </span>
+                    <div>
+                        <h2>Total Fees Collected <span>(Current Term)</span></h2>
+                        <p class="dashboard-stat-description">All fee payments received for the current term.</p>
+                        {% if current_term %}
+                            <p class="dashboard-stat-value dashboard-stat-value--green">{{ total_fees_collected|floatformat:2 }}</p>
+                        {% else %}
+                            <p class="dashboard-stat-value">Unavailable</p>
+                            <p class="dashboard-stat-unavailable">{% if has_ambiguous_financial_period %}Term data needs review.{% else %}No financial records available.{% endif %}</p>
+                        {% endif %}
+                    </div>
+                </article>
+
+                <article class="dashboard-card dashboard-stat-card">
+                    <span class="dashboard-stat-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="M2.5 9h19M7 14h3m8 0h.01"/></svg>
+                    </span>
+                    <div>
+                        <h2>Outstanding Fee Balance <span>(Current Term)</span></h2>
+                        <p class="dashboard-stat-description">Total unpaid fees for the current term.</p>
+                        {% if current_term %}
+                            <p class="dashboard-stat-value dashboard-stat-value--red">{{ total_outstanding|floatformat:2 }}</p>
+                        {% else %}
+                            <p class="dashboard-stat-value">Unavailable</p>
+                            <p class="dashboard-stat-unavailable">{% if has_ambiguous_financial_period %}Term data needs review.{% else %}No financial records available.{% endif %}</p>
+                        {% endif %}
+                    </div>
+                </article>
+
+                <article class="dashboard-card dashboard-stat-card">
+                    <span class="dashboard-stat-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>
+                    </span>
+                    <div>
+                        <h2>Overdue Fee Accounts <span>(Current Term)</span></h2>
+                        <p class="dashboard-stat-description">Student accounts with unpaid or overdue fees for the current term.</p>
+                        {% if current_term %}
+                            <p class="dashboard-stat-value dashboard-stat-value--orange">{{ overdue_accounts }}</p>
+                        {% else %}
+                            <p class="dashboard-stat-value">Unavailable</p>
+                            <p class="dashboard-stat-unavailable">{% if has_ambiguous_financial_period %}Term data needs review.{% else %}No financial records available.{% endif %}</p>
+                        {% endif %}
+                    </div>
+                </article>
+            </section>
+
+            <nav class="dashboard-section dashboard-quick-grid" aria-label="Administrator tools">
+                <a href="{% url 'finance:finance_dashboard' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M6 17v-6h3v6m3 0V7h3v10m3 0V4h3v13"/></svg>
+                    <span class="dashboard-quick-title">Finance <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Manage fees, expenses and financial reports.</p>
+                </a>
+                <a href="{% url 'accounts:admin_approvals' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4m8-4v4M7 12l3 3 7-7"/></svg>
+                    <span class="dashboard-quick-title">Pending Approvals <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Review and approve requests.</p>
+                </a>
+                <a href="{% url 'accounts:manage_profiles' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 11v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span class="dashboard-quick-title">Manage Student &amp; Teacher Profiles <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Add, edit or manage student and teacher records.</p>
+                </a>
+                <a href="{% url 'manage_news' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h6v5H7zm9 0h1m-1 4h1M7 16h10"/></svg>
+                    <span class="dashboard-quick-title">Manage News <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Create, edit or delete news posts.</p>
+                </a>
+                <a href="{% url 'reports:admin_reports_dashboard' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M6 17v-6h3v6m3 0V7h3v10m3 0V4h3v13"/></svg>
+                    <span class="dashboard-quick-title">Bi-Weekly Reporting <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Review, approve and publish reports.</p>
+                </a>
+                <a href="/admin/" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg>
+                    <span class="dashboard-quick-title">Django Admin <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Access the existing Django administration site.</p>
+                </a>
+            </nav>
+
+            <section class="dashboard-section dashboard-lower-grid" aria-label="Financial and school overview">
+                <article class="dashboard-panel">
+                    <div class="dashboard-panel-heading">
+                        <span class="dashboard-panel-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 5 9 5 9-5"/></svg>
+                        </span>
+                        <div>
+                            <h2>Latest Fee Income</h2>
+                            <p>Most recent fee payments recorded.</p>
+                        </div>
+                    </div>
+                    {% if latest_fee_income %}
+                        <div class="dashboard-income-list">
+                            {% for payment in latest_fee_income %}
+                                <div class="dashboard-income-row">
+                                    <div>
+                                        <div class="dashboard-income-person">{{ payment.student.user.get_full_name|default:payment.student.user.username }}</div>
+                                        {% if payment.note %}<p class="dashboard-income-note">{{ payment.note|truncatechars:48 }}</p>{% endif %}
+                                    </div>
+                                    <time class="dashboard-income-date" datetime="{{ payment.payment_date|date:'c' }}">{{ payment.payment_date|date:'d M Y' }}</time>
+                                    <span class="dashboard-income-amount">{{ payment.amount|floatformat:2 }}</span>
                                 </div>
-                            </div>
+                            {% endfor %}
                         </div>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <p class="text-slate-600">No income history available yet.</p>
-            {% endif %}
-        </div>
-        <div class="rounded-3xl bg-white p-6 shadow-lg shadow-slate-200">
-            <h2 class="text-xl font-semibold mb-5">School health</h2>
-            <div class="space-y-4 text-slate-700">
-                <div>
-                    <p class="text-sm text-slate-500">Attendance rate</p>
-                    <p class="text-3xl font-semibold text-slate-900">{{ attendance_percentage|floatformat:2 }}%</p>
-                </div>
-                <div>
-                    <p class="text-sm text-slate-500">Overdue student accounts</p>
-                    <p class="text-3xl font-semibold text-rose-600">{{ overdue_accounts }}</p>
-                </div>
-                <div>
-                    <p class="text-sm text-slate-500">Reports drafted / submitted / approved / published</p>
-                    <p class="text-sm font-semibold text-slate-900">{{ reporting_metrics.drafted }} / {{ reporting_metrics.submitted }} / {{ reporting_metrics.approved }} / {{ reporting_metrics.published }}</p>
-                    <p class="text-xs text-slate-600">Outstanding: {{ reporting_metrics.outstanding }}</p>
-                </div>
-            </div>
-        </div>
-    </div>
+                    {% else %}
+                        <p class="dashboard-empty">No fee payments recorded yet.</p>
+                    {% endif %}
+                </article>
 
-    <div class="mt-8">
-        <h2 class="text-xl font-semibold">Notifications</h2>
-        {% if notifications %}
-            <ul class="mt-3 space-y-2">
-                {% for n in notifications %}
-                    <li class="border p-3 rounded bg-white">
-                        <div class="flex justify-between">
-                            <div>
-                                <strong>{{ n.title }}</strong>
-                                <div class="text-sm text-slate-600">{{ n.message }}</div>
-                            </div>
-                            <div class="text-xs text-slate-500">{{ n.timestamp }}</div>
+                <article class="dashboard-panel">
+                    <div class="dashboard-panel-heading">
+                        <span class="dashboard-panel-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v5c0 1.7 3.6 3 8 3s8-1.3 8-3V5m-16 5v5c0 1.7 3.6 3 8 3m8-8v5c0 1.7-3.6 3-8 3"/></svg>
+                        </span>
+                        <div>
+                            <h2>Finance Summary</h2>
+                            <p>Current financial position (Term)</p>
                         </div>
-                    </li>
-                {% endfor %}
-            </ul>
-        {% else %}
-            <p class="mt-2 text-sm text-slate-600">No notifications.</p>
-        {% endif %}
+                    </div>
+                    <div class="dashboard-finance-list">
+                        <div class="dashboard-finance-row">
+                            <span class="dashboard-finance-label">Total Fees Collected<span class="dashboard-finance-period">(Current Term)</span></span>
+                            {% if current_term %}<strong class="dashboard-finance-value dashboard-finance-value--green">{{ total_fees_collected|floatformat:2 }}</strong>{% else %}<strong class="dashboard-finance-value">Unavailable</strong>{% endif %}
+                        </div>
+                        <div class="dashboard-finance-row">
+                            <span class="dashboard-finance-label">Outstanding Fee Balance<span class="dashboard-finance-period">(Current Term)</span></span>
+                            {% if current_term %}<strong class="dashboard-finance-value dashboard-finance-value--red">{{ total_outstanding|floatformat:2 }}</strong>{% else %}<strong class="dashboard-finance-value">Unavailable</strong>{% endif %}
+                        </div>
+                        <div class="dashboard-finance-row">
+                            <span class="dashboard-finance-label">Overdue Fee Accounts<span class="dashboard-finance-period">(Current Term)</span></span>
+                            {% if current_term %}<strong class="dashboard-finance-value dashboard-finance-value--orange">{{ overdue_accounts }}</strong>{% else %}<strong class="dashboard-finance-value">Unavailable</strong>{% endif %}
+                        </div>
+                    </div>
+                </article>
+
+                <article class="dashboard-panel">
+                    <div class="dashboard-panel-heading">
+                        <span class="dashboard-panel-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+                        </span>
+                        <div>
+                            <h2>School Overview</h2>
+                            <p>Academic and operational summary.</p>
+                        </div>
+                    </div>
+                    <div class="dashboard-school-overview">
+                        <div class="dashboard-attendance" style="--attendance-value: {{ attendance_percentage|floatformat:2 }}%;" role="img" aria-label="Attendance rate {{ attendance_percentage|floatformat:2 }} percent">
+                            <span class="dashboard-attendance-value">{{ attendance_percentage|floatformat:2 }}%</span>
+                        </div>
+                        <div class="dashboard-report-stats">
+                            <h3>Reports</h3>
+                            <div class="dashboard-report-stat"><span>Drafted</span><strong>{{ reporting_metrics.drafted }}</strong></div>
+                            <div class="dashboard-report-stat"><span>Submitted</span><strong>{{ reporting_metrics.submitted }}</strong></div>
+                            <div class="dashboard-report-stat"><span>Approved</span><strong>{{ reporting_metrics.approved }}</strong></div>
+                            <div class="dashboard-report-stat"><span>Published</span><strong>{{ reporting_metrics.published }}</strong></div>
+                        </div>
+                    </div>
+                </article>
+            </section>
+        </main>
     </div>
 </div>
 {% endblock %}
