@@ -183,7 +183,7 @@ class AccountsTests(TestCase):
             year=2026,
             due_date=yesterday,
             school_tuition=Decimal('1000.00'),
-            tuition_paid=Decimal('250.00'),
+            tuition_paid=Decimal('300.00'),
         )
         historical_record = FinancialRecord.objects.create(
             student=first_student,
@@ -202,6 +202,7 @@ class AccountsTests(TestCase):
             year=2026,
             due_date=yesterday,
             school_tuition=Decimal('50.00'),
+            tuition_paid=Decimal('10.00'),
         )
         later_created_historical_record = FinancialRecord.objects.create(
             student=second_student,
@@ -255,28 +256,28 @@ class AccountsTests(TestCase):
         self.assertEqual(later_created_historical_record.term, 'term2')
         self.assertEqual(response.context['current_term'].term, 'term3')
         self.assertEqual(response.context['current_term'].year, 2026)
-        self.assertEqual(response.context['total_fees_collected'], Decimal('250.00'))
-        self.assertEqual(response.context['total_outstanding'], Decimal('800.00'))
+        self.assertEqual(response.context['total_fees_collected'], Decimal('310.00'))
+        self.assertEqual(response.context['total_outstanding'], Decimal('740.00'))
         self.assertEqual(response.context['overdue_accounts'], 2)
         self.assertContains(response, 'Term 3 2026')
         self.assertContains(
             response,
-            '<p class="dashboard-stat-value dashboard-stat-value--green">250.00</p>',
+            '<p class="dashboard-stat-value dashboard-stat-value--green">310.00</p>',
             html=True,
         )
         self.assertContains(
             response,
-            '<strong class="dashboard-finance-value dashboard-finance-value--green">250.00</strong>',
+            '<strong class="dashboard-finance-value dashboard-finance-value--green">310.00</strong>',
             html=True,
         )
         self.assertContains(
             response,
-            '<p class="dashboard-stat-value dashboard-stat-value--red">800.00</p>',
+            '<p class="dashboard-stat-value dashboard-stat-value--red">740.00</p>',
             html=True,
         )
         self.assertContains(
             response,
-            '<strong class="dashboard-finance-value dashboard-finance-value--red">800.00</strong>',
+            '<strong class="dashboard-finance-value dashboard-finance-value--red">740.00</strong>',
             html=True,
         )
         self.assertContains(
@@ -421,6 +422,11 @@ class AccountsTests(TestCase):
             amount=Decimal('888.00'),
             payment_date=timezone.now() + timedelta(days=1),
             is_reversed=True,
+        )
+        Payment.objects.create(
+            student=student,
+            amount=Decimal('777.00'),
+            payment_date=timezone.now() + timedelta(days=2),
         )
 
         response = self.client.get(reverse('accounts:admin_dashboard'))

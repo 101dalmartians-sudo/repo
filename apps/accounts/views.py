@@ -157,22 +157,23 @@ def admin_dashboard(request):
             term=latest_financial_record.term,
             year=latest_financial_record.year,
         )
-        total_fees_collected = FinancialService.get_effective_payments().filter(
-            financial_record__term=latest_financial_record.term,
-            financial_record__year=latest_financial_record.year,
-        ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-        outstanding_records = current_period_records.filter(
-            Q(transport_balance__gt=0) | Q(tuition_balance__gt=0)
-        )
-        total_outstanding = outstanding_records.aggregate(
+        total_fees_collected = current_period_records.aggregate(
+            total=Sum(F('transport_paid') + F('tuition_paid'))
+        )['total'] or Decimal('0.00')
+        total_outstanding = current_period_records.aggregate(
             total=Sum(F('transport_balance') + F('tuition_balance'))
         )['total'] or Decimal('0.00')
-        overdue_accounts = outstanding_records.filter(
-            due_date__lt=timezone.now().date()
+        overdue_accounts = current_period_records.filter(
+            Q(status='overdue') | (
+                Q(due_date__lt=timezone.now().date())
+                & (Q(transport_balance__gt=0) | Q(tuition_balance__gt=0))
+            )
         ).values('student_id').distinct().count()
 
     latest_fee_income = FinancialService.get_effective_payments().select_related(
         'student__user'
+    ).filter(
+        financial_record__isnull=False,
     ).order_by('-payment_date', '-created_at', '-pk')[:4]
     attendance_rate = AttendanceRecord.objects.filter(status='present').count()
     attendance_total = AttendanceRecord.objects.count() or 1
