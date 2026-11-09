@@ -15,6 +15,7 @@ urlpatterns = [
     path('notifications/', include('apps.notifications.urls')),
     path('calendar/', include('apps.calendarapp.urls')),
     path('news/', include('apps.news.urls')),
+    path('leadership-resources/', include(('apps.leadership.urls', 'leadership'), namespace='leadership')),
     path('finance/', include(('apps.finance.urls', 'finance'), namespace='finance')),
     path('reports/', include(('apps.reports.urls', 'reports'), namespace='reports')),
     path('media/<path:path>', serve_media, name='serve_media'),

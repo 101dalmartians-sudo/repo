@@ -7,6 +7,7 @@ Aspire Academy Portal is a Django-based school portal scaffold with user registr
 - Student, teacher, and admin user signup workflows
 - Admin approval workflow with a 10-admin limit (first five admins are auto-approved)
 - Student and teacher dashboards
+- Private, permission-gated leadership resources for approved portal administrators
 - Assignment upload notifications
 - Grade entry and Cambridge letter grade calculation
 - Basic Celery/Redis-ready configuration
@@ -62,6 +63,17 @@ Run Django tests locally:
 ```bash
 python manage.py test
 ```
+
+## Leadership Resources access
+
+Run `python manage.py migrate` to create the leadership resource table. Users
+with approved `AdminProfile` records can view resources in the portal and
+publish documents and messages. Editing and deletion are available only in
+Django Admin. Uploaded documents are limited to valid PDF and DOCX files of at
+most 10 MB and are served only through the authenticated document view; public
+media serving blocks the leadership document storage directory. Replaced or
+deleted document files are removed after the database change commits, unless
+another leadership resource still references the same stored file.
 
 ## GitHub Actions
 

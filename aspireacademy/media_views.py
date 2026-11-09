@@ -13,6 +13,8 @@ def serve_media(request, path):
     normalized_path = Path(path)
     if normalized_path.is_absolute() or '..' in normalized_path.parts:
         raise Http404('File not found.')
+    if normalized_path.parts and normalized_path.parts[0].casefold() == 'leadership_private':
+        raise Http404('File not found.')
 
     full_path = safe_join(str(settings.MEDIA_ROOT), path)
     file_path = Path(full_path)

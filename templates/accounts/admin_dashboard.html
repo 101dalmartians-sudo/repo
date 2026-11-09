@@ -874,6 +874,10 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h6v5H7zm9 0h1m-1 4h1M7 16h10"/></svg>
                 <span>Manage News</span>
             </a>
+            <a href="{% url 'leadership:resources' %}" class="dashboard-nav-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 4 7v5c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V7l-8-4Z"/><path d="M9 12h6m-3-3v6"/></svg>
+                <span>Leadership Resources</span>
+            </a>
             <a href="{% url 'reports:admin_reports_dashboard' %}" class="dashboard-nav-link">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M6 17v-6h3v6m3 0V7h3v10m3 0V4h3v13"/></svg>
                 <span>Bi-Weekly Reporting</span>
@@ -898,6 +902,7 @@
                         <a href="{% url 'accounts:admin_approvals' %}">Pending Approvals</a>
                         <a href="{% url 'accounts:manage_profiles' %}">Student &amp; Teacher Profiles</a>
                         <a href="{% url 'manage_news' %}">Manage News</a>
+                        <a href="{% url 'leadership:resources' %}">Leadership Resources</a>
                         <a href="{% url 'reports:admin_reports_dashboard' %}">Bi-Weekly Reporting</a>
                         <a href="/admin/">Django Admin</a>
                     </nav>
@@ -1010,6 +1015,11 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h6v5H7zm9 0h1m-1 4h1M7 16h10"/></svg>
                     <span class="dashboard-quick-title">Manage News <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
                     <p>Create, edit or delete news posts.</p>
+                </a>
+                <a href="{% url 'leadership:resources' %}" class="dashboard-quick-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 4 7v5c0 4.5 3.2 7.7 8 9 4.8-1.3 8-4.5 8-9V7l-8-4Z"/><path d="M9 12h6m-3-3v6"/></svg>
+                    <span class="dashboard-quick-title">Leadership Resources <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+                    <p>Publish leadership messages and documents.</p>
                 </a>
                 <a href="{% url 'reports:admin_reports_dashboard' %}" class="dashboard-quick-card">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M6 17v-6h3v6m3 0V7h3v10m3 0V4h3v13"/></svg>

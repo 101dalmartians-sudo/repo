@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<style>
+    .leadership-page {
+        --leadership-burgundy: #57000e;
+        --leadership-navy: #182235;
+        --leadership-red: #a30000;
+    }
+
+    .leadership-card {
+        overflow: hidden;
+        border: 1px solid #e2e6ee;
+        border-radius: 1rem;
+        background: #fff;
+        box-shadow: 0 8px 24px rgba(24, 34, 53, 0.06);
+    }
+
+    .leadership-field {
+        width: 100%;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.7rem;
+        background: #fff;
+        padding: 0.7rem 0.8rem;
+        color: var(--leadership-navy);
+    }
+
+    .leadership-field:focus {
+        border-color: var(--leadership-red);
+        outline: 3px solid rgba(163, 0, 0, 0.12);
+    }
+
+    .leadership-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 0.65rem;
+        background: var(--leadership-burgundy);
+        padding: 0.65rem 1rem;
+        color: #fff;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .leadership-button:hover {
+        background: var(--leadership-red);
+    }
+</style>
+
+<div class="leadership-page mx-auto max-w-7xl text-slate-800">
+    <header class="mb-6 rounded-2xl bg-[#182235] p-6 text-white shadow-lg sm:p-8">
+        <p class="text-xs font-bold uppercase tracking-[0.2em] text-rose-200">Aspire Academy | Leadership</p>
+        <div class="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <div>
+                <h1 class="font-display text-3xl font-bold sm:text-4xl">Leadership Resources</h1>
+                <p class="mt-2 text-sm text-slate-200">Share important documents and updates with school leadership.</p>
+            </div>
+            <span class="rounded-full border border-rose-200/40 bg-rose-950/30 px-4 py-2 text-xs font-bold uppercase tracking-wide text-rose-100">
+                READ ONLY – STRICTLY FOR MANAGEMENT
+            </span>
+        </div>
+    </header>
+
+    {% if messages %}
+    <div class="mb-5 space-y-2" role="status" aria-live="polite">
+        {% for message in messages %}
+        <p class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">{{ message }}</p>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="mb-6 grid gap-5 lg:grid-cols-2">
+        <section class="leadership-card p-5 sm:p-6" aria-labelledby="add-document-heading">
+            <div class="mb-5">
+                <p class="text-xs font-bold uppercase tracking-[0.16em] text-[#a30000]">Share a file</p>
+                <h2 id="add-document-heading" class="mt-1 text-xl font-bold text-[#182235]">Add a document</h2>
+            </div>
+            <form method="post" action="{% url 'leadership:create_document' %}" enctype="multipart/form-data" class="space-y-4">
+                {% csrf_token %}
+                {% for field in document_form %}
+                <div>
+                    <label for="{{ field.id_for_label }}" class="mb-1.5 block text-sm font-semibold text-slate-700">{{ field.label }}</label>
+                    {% if field.name == 'title' %}
+                    <input type="text" name="{{ field.html_name }}" maxlength="200" required id="{{ field.id_for_label }}" value="{{ field.value|default:'' }}" class="leadership-field">
+                    {% elif field.name == 'category' %}
+                    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" required class="leadership-field">
+                        <option value="">Choose a category</option>
+                        {% for value, label in field.field.choices %}<option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                    {% else %}
+                    <input type="file" name="{{ field.html_name }}" id="{{ field.id_for_label }}" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required class="leadership-field">
+                    <p class="mt-1 text-xs text-slate-500">{{ field.help_text }}</p>
+                    {% endif %}
+                    {% for error in field.errors %}<p class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+                </div>
+                {% endfor %}
+                {% if document_form.non_field_errors %}<p class="text-sm text-red-700">{{ document_form.non_field_errors }}</p>{% endif %}
+                <button type="submit" class="leadership-button">Add resource</button>
+            </form>
+        </section>
+
+        <section class="leadership-card p-5 sm:p-6" aria-labelledby="write-message-heading">
+            <div class="mb-5">
+                <p class="text-xs font-bold uppercase tracking-[0.16em] text-[#a30000]">Share an update</p>
+                <h2 id="write-message-heading" class="mt-1 text-xl font-bold text-[#182235]">Write a message</h2>
+            </div>
+            <form method="post" action="{% url 'leadership:create_message' %}" class="space-y-4">
+                {% csrf_token %}
+                {% for field in message_form %}
+                <div>
+                    <label for="{{ field.id_for_label }}" class="mb-1.5 block text-sm font-semibold text-slate-700">{{ field.label }}</label>
+                    {% if field.name == 'title' %}
+                    <input type="text" name="{{ field.html_name }}" maxlength="200" required id="{{ field.id_for_label }}" value="{{ field.value|default:'' }}" class="leadership-field">
+                    {% elif field.name == 'category' %}
+                    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" required class="leadership-field">
+                        <option value="">Choose a category</option>
+                        {% for value, label in field.field.choices %}<option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                    {% else %}
+                    <textarea name="{{ field.html_name }}" id="{{ field.id_for_label }}" rows="6" maxlength="10000" required class="leadership-field">{{ field.value|default:'' }}</textarea>
+                    {% endif %}
+                    {% for error in field.errors %}<p class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+                </div>
+                {% endfor %}
+                {% if message_form.non_field_errors %}<p class="text-sm text-red-700">{{ message_form.non_field_errors }}</p>{% endif %}
+                <button type="submit" class="leadership-button">Publish message</button>
+            </form>
+        </section>
+    </div>
+
+    <section class="leadership-card" aria-labelledby="resource-list-heading">
+        <div class="border-b border-slate-200 px-5 py-5 sm:px-6">
+            <p class="text-xs font-bold uppercase tracking-[0.16em] text-[#a30000]">Management library</p>
+            <h2 id="resource-list-heading" class="mt-1 text-xl font-bold text-[#182235]">Published resources</h2>
+        </div>
+        {% if resources %}
+        <div class="hidden grid-cols-[minmax(0,1.8fr)_0.8fr_0.8fr_1fr] gap-2 bg-slate-100 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600 sm:grid sm:px-6">
+            <span>Resource</span>
+            <span>Type</span>
+            <span>Added</span>
+            <span>Category</span>
+        </div>
+        <div class="divide-y divide-slate-200">
+            {% for item in resources %}
+            <article class="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1.8fr)_0.8fr_0.8fr_1fr] sm:items-center sm:px-6">
+                <div class="min-w-0">
+                    {% if item.resource_type == 'document' %}
+                    <a href="{% url 'leadership:open_document' item.pk %}" target="_blank" rel="noopener" class="font-semibold text-[#a30000] underline underline-offset-2 hover:text-[#57000e]">
+                        {{ item.title }} <span class="sr-only">(opens document in a new tab)</span>
+                    </a>
+                    {% else %}
+                    <h3 class="font-semibold text-[#182235]">{{ item.title }}</h3>
+                    {% endif %}
+                    {% if item.resource_type == 'message' %}
+                    <p class="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">{{ item.content }}</p>
+                    {% endif %}
+                </div>
+                <p class="text-sm text-slate-600"><span class="font-semibold text-slate-800 sm:hidden">Type: </span>{{ item.get_resource_type_display }}</p>
+                <p class="text-sm text-slate-600"><span class="font-semibold text-slate-800 sm:hidden">Added: </span>{{ item.created_at|date:"M d, Y" }}</p>
+                <p class="text-sm text-slate-600"><span class="font-semibold text-slate-800 sm:hidden">Category: </span>{{ item.get_category_display }}</p>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="px-5 py-8 text-sm text-slate-500 sm:px-6">No published resources yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

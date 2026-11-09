@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     'apps.notifications',
     'apps.calendarapp',
     'apps.news',
+    'apps.leadership',
     'apps.finance',
     'apps.reports',
 ]
