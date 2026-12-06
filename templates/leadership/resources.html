@@ -70,6 +70,7 @@
     </div>
     {% endif %}
 
+    {% if can_manage_leadership %}
     <div class="mb-6 grid gap-5 lg:grid-cols-2">
         <section class="leadership-card p-5 sm:p-6" aria-labelledby="add-document-heading">
             <div class="mb-5">
@@ -128,6 +129,7 @@
             </form>
         </section>
     </div>
+    {% endif %}
 
     <section class="leadership-card" aria-labelledby="resource-list-heading">
         <div class="border-b border-slate-200 px-5 py-5 sm:px-6">

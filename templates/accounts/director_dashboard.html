@@ -1,0 +1,188 @@
+{% extends 'base.html' %}
+
+{% block body_class %}director-dashboard-body{% endblock %}
+{% block site_header %}{% endblock %}
+{% block site_footer %}{% endblock %}
+{% block main_class %}director-dashboard-main{% endblock %}
+
+{% block content %}
+<style>
+    .director-dashboard-body { background: #f4f6fa; }
+    .director-dashboard-main {
+        width: 100%;
+        max-width: none;
+        min-height: 100vh;
+        margin: 0;
+        padding: 0;
+    }
+    .director-page { min-height: 100vh; color: #182235; }
+    .director-topbar {
+        display: flex;
+        min-height: 84px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        border-bottom: 1px solid #e2e6ee;
+        background: rgba(255,255,255,.98);
+        padding: 14px clamp(16px, 4vw, 48px);
+    }
+    .director-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+    .director-brand-mark {
+        display: grid;
+        width: 48px;
+        height: 48px;
+        place-items: center;
+        border-radius: 14px;
+        background: #fff1f2;
+        color: #a30000;
+    }
+    .director-brand-name { color: #a30000; font-size: 18px; font-weight: 800; line-height: 1.05; }
+    .director-brand-subtitle { margin-top: 3px; color: #64748b; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .director-title { flex: 1; padding-left: 24px; border-left: 1px solid #e2e6ee; }
+    .director-title h1 { margin: 0; font-family: 'Poppins', sans-serif; font-size: clamp(21px, 2vw, 30px); line-height: 1.1; }
+    .director-title p { margin: 5px 0 0; color: #64748b; font-size: 13px; }
+    .director-account { display: flex; align-items: center; gap: 10px; }
+    .director-avatar {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        place-items: center;
+        border-radius: 50%;
+        background: #2563eb;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 800;
+    }
+    .director-account a { color: #334155; font-size: 13px; font-weight: 700; text-decoration: none; }
+    .director-content { max-width: 1180px; margin: 0 auto; padding: 26px clamp(16px, 4vw, 48px) 40px; }
+    .director-welcome {
+        display: grid;
+        min-height: 150px;
+        grid-template-columns: 1fr 280px;
+        align-items: center;
+        overflow: hidden;
+        border: 1px solid #e2e6ee;
+        border-radius: 18px;
+        background: linear-gradient(100deg, #fff 0%, #fff 58%, #e8eef8 58%, #dce6f5 100%);
+        box-shadow: 0 8px 24px rgba(24,34,53,.06);
+    }
+    .director-welcome-copy { padding: 28px 32px; }
+    .director-welcome h2 { margin: 0; color: #1d4ed8; font-family: 'Poppins', sans-serif; font-size: clamp(26px, 3vw, 38px); }
+    .director-welcome p { margin: 8px 0 0; color: #475569; }
+    .director-welcome-art { height: 150px; background: url('/static/images/home_bg.jpg') center/cover no-repeat; opacity: .88; }
+    .director-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+    .director-panel {
+        display: grid;
+        min-height: 178px;
+        grid-template-columns: 64px minmax(0, 1fr);
+        align-items: center;
+        gap: 18px;
+        border: 1px solid #e2e6ee;
+        border-radius: 16px;
+        background: #fff;
+        padding: 22px;
+        box-shadow: 0 8px 24px rgba(24,34,53,.06);
+    }
+    .director-panel-icon {
+        display: grid;
+        width: 64px;
+        height: 64px;
+        place-items: center;
+        border-radius: 14px;
+    }
+    .director-panel h3 { margin: 0; font-family: 'Poppins', sans-serif; font-size: 20px; }
+    .director-panel p { min-height: 48px; margin: 6px 0 12px; color: #475569; font-size: 14px; line-height: 1.45; }
+    .director-panel a {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 10px;
+        padding: 9px 14px;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 800;
+        text-decoration: none;
+    }
+    .director-icon-blue { background: #dbeafe; color: #2563eb; }
+    .director-icon-purple { background: #ede9fe; color: #7c3aed; }
+    .director-icon-green { background: #dcfce7; color: #16a34a; }
+    .director-icon-orange { background: #ffedd5; color: #d97706; }
+    .director-button-blue { background: #2563eb; }
+    .director-button-purple { background: #7c3aed; }
+    .director-button-green { background: #16a34a; }
+    .director-button-orange { background: #d97706; }
+    @media (max-width: 900px) {
+        .director-topbar { flex-wrap: wrap; }
+        .director-title { order: 3; width: 100%; flex-basis: 100%; padding: 12px 0 0; border-top: 1px solid #e2e6ee; border-left: 0; }
+        .director-welcome { grid-template-columns: 1fr; }
+        .director-welcome-art { display: none; }
+        .director-panels { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+        .director-brand-subtitle, .director-account-name { display: none; }
+        .director-content { padding-inline: 12px; }
+        .director-welcome-copy { padding: 22px 20px; }
+        .director-panel { grid-template-columns: 52px minmax(0,1fr); gap: 14px; padding: 16px; }
+        .director-panel-icon { width: 52px; height: 52px; }
+    }
+</style>
+
+<div class="director-page">
+    <header class="director-topbar">
+        <a href="{% url 'accounts:director_dashboard' %}" class="director-brand" aria-label="Aspire Academy Directors Portal">
+            <span class="director-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M12 2 3 5.8v6c0 5.1 3.6 9.8 9 10.2 5.4-.4 9-5.1 9-10.2v-6L12 2Zm0 4.1 6 2.5v3.1c0 3.9-2.4 7.2-6 7.7-3.6-.5-6-3.8-6-7.7V8.6l6-2.5Z"/><path d="M12 7.3a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z"/></svg>
+            </span>
+            <span><span class="director-brand-name">Aspire<br>Academy</span><span class="director-brand-subtitle">School Portal</span></span>
+        </a>
+        <div class="director-title">
+            <h1>Directors Portal</h1>
+            <p>Strategic Oversight · Academic Excellence · School Development</p>
+        </div>
+        <div class="director-account">
+            <span class="director-avatar">{{ request.user.username|slice:':2'|upper }}</span>
+            <span class="director-account-name">{{ request.user.get_full_name|default:request.user.username }}</span>
+            <a href="{% url 'accounts:logout' %}">Sign out</a>
+        </div>
+    </header>
+
+    <main class="director-content">
+        <section class="director-welcome" aria-labelledby="director-welcome-heading">
+            <div class="director-welcome-copy">
+                <h2 id="director-welcome-heading">Welcome, Director</h2>
+                <p>Access key areas for strategic oversight and school leadership.</p>
+            </div>
+            <div class="director-welcome-art" aria-hidden="true"></div>
+        </section>
+
+        <section class="director-panels" aria-label="Director access panels">
+            <article class="director-panel">
+                <div class="director-panel-icon director-icon-blue" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M3 6.5 12 2l9 4.5-9 4.5-9-4.5Zm2 3.2 7 3.5 7-3.5v6.1l-7 3.5-7-3.5V9.7Zm0 8.2 7 3.5 7-3.5v2.3l-7 3.5-7-3.5v-2.3Z"/></svg>
+                </div>
+                <div><h3>Leadership Resources</h3><p>Access leadership documents, school policies and strategic plans.</p><a class="director-button-blue" href="{% url 'leadership:resources' %}">Open Resources <span aria-hidden="true">→</span></a></div>
+            </article>
+            <article class="director-panel">
+                <div class="director-panel-icon director-icon-purple" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M7 2h2v3h6V2h2v3h3a2 2 0 0 1 2 2v13H2V7a2 2 0 0 1 2-2h3V2Zm13 8H4v8h16v-8ZM6 12h2v2H6v-2Zm4 0h2v2h-2v-2Zm4 0h2v2h-2v-2Zm-8 4h2v2H6v-2Zm4 0h2v2h-2v-2Z"/></svg>
+                </div>
+                <div><h3>School Calendar</h3><p>View academic dates, examinations, school events and important dates.</p><a class="director-button-purple" href="{% url 'calendar_index' %}">Open Calendar <span aria-hidden="true">→</span></a></div>
+            </article>
+            <article class="director-panel">
+                <div class="director-panel-icon director-icon-green" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M4 13h4v7H4v-7Zm6-5h4v12h-4V8Zm6-5h4v17h-4V3Z"/></svg>
+                </div>
+                <div><h3>Academic Reports</h3><p>Review school academic performance, attendance trends and learning outcomes.</p><a class="director-button-green" href="{% url 'accounts:director_academic_reports' %}">View Reports <span aria-hidden="true">→</span></a></div>
+            </article>
+            <article class="director-panel">
+                <div class="director-panel-icon director-icon-orange" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M16 11c1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3 1.3 3 3 3ZM8 11c1.7 0 3-1.3 3-3S9.7 5 8 5 5 6.3 5 8s1.3 3 3 3Zm0 2c-2.2 0-6 1.1-6 3.3V20h12v-3.7C14 14.1 10.2 13 8 13Zm8 0c-.7 0-1.5.1-2.2.3 1.3.9 2.2 2.1 2.2 3.7V20h6v-3.7c0-2.2-3.8-3.3-6-3.3Z"/></svg>
+                </div>
+                <div><h3>Teacher Overview</h3><p>Review teacher information, approved staff and class allocation reporting.</p><a class="director-button-orange" href="{% url 'accounts:director_teacher_overview' %}">View Teachers <span aria-hidden="true">→</span></a></div>
+            </article>
+        </section>
+    </main>
+</div>
+{% endblock %}

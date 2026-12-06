@@ -11,26 +11,47 @@ from .models import LeadershipResource
 def _is_approved_admin(user):
     if not user.is_authenticated or not user.is_active:
         return False
+    if hasattr(user, 'director_profile'):
+        return False
     try:
         return user.admin_profile.approved
     except AttributeError:
         return False
 
 
+def _can_view_leadership(user):
+    if not user.is_authenticated or not user.is_active:
+        return False
+    try:
+        return user.director_profile.approved
+    except AttributeError:
+        return _is_approved_admin(user)
+
+
 @login_required
 @require_GET
 def resources(request):
-    if not _is_approved_admin(request.user):
-        return HttpResponseForbidden('This section is restricted to approved administrators.')
+    if not _can_view_leadership(request.user):
+        return HttpResponseForbidden('This section is restricted to approved administrators and directors.')
 
-    return render(request, 'leadership/resources.html', _page_context())
+    return render(request, 'leadership/resources.html', _page_context(
+        request.user, can_manage=_is_approved_admin(request.user),
+    ))
 
 
-def _page_context(document_form=None, message_form=None):
+def _visible_resources(user):
+    resources = LeadershipResource.objects.filter(is_archived=False)
+    if hasattr(user, 'director_profile'):
+        resources = resources.exclude(category__iexact='finance')
+    return resources
+
+
+def _page_context(user, document_form=None, message_form=None, can_manage=None):
     return {
-        'resources': LeadershipResource.objects.filter(is_archived=False),
+        'resources': _visible_resources(user),
         'document_form': document_form or DocumentResourceForm(),
         'message_form': message_form or MessageResourceForm(),
+        'can_manage_leadership': bool(can_manage),
     }
 
 
@@ -48,7 +69,11 @@ def create_document(request):
         messages.success(request, 'Leadership document published.')
         return redirect('leadership:resources')
 
-    return render(request, 'leadership/resources.html', _page_context(document_form=form), status=400)
+    return render(request, 'leadership/resources.html', _page_context(
+        request.user,
+        document_form=form,
+        can_manage=True,
+    ), status=400)
 
 
 @login_required
@@ -65,20 +90,23 @@ def create_message(request):
         messages.success(request, 'Leadership message published.')
         return redirect('leadership:resources')
 
-    return render(request, 'leadership/resources.html', _page_context(message_form=form), status=400)
+    return render(request, 'leadership/resources.html', _page_context(
+        request.user,
+        message_form=form,
+        can_manage=True,
+    ), status=400)
 
 
 @login_required
 @require_GET
 def open_document(request, pk):
-    if not _is_approved_admin(request.user):
-        return HttpResponseForbidden('This section is restricted to approved administrators.')
+    if not _can_view_leadership(request.user):
+        return HttpResponseForbidden('This section is restricted to approved administrators and directors.')
 
     resource = get_object_or_404(
-        LeadershipResource,
+        _visible_resources(request.user),
         pk=pk,
         resource_type=LeadershipResource.TYPE_DOCUMENT,
-        is_archived=False,
     )
     try:
         document = resource.document.open('rb')

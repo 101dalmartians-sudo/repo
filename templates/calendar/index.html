@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-7xl space-y-6">
+    <header class="rounded-2xl bg-[#182235] p-6 text-white sm:p-8">
+        <p class="text-xs font-bold uppercase tracking-[0.18em] text-violet-200">Aspire Academy</p>
+        <h1 class="mt-2 font-display text-3xl font-bold">School Calendar</h1>
+        <p class="mt-2 text-sm text-slate-200">Academic dates, examinations and school events.</p>
+    </header>
+
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="calendar-events-heading">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 id="calendar-events-heading" class="text-lg font-bold text-[#182235]">Upcoming and scheduled events</h2>
+        </div>
+        {% if events %}
+        <div class="divide-y divide-slate-200">
+            {% for event in events %}
+            <article class="grid gap-2 px-5 py-4 sm:grid-cols-[180px_1fr]">
+                <p class="text-sm font-bold text-[#7c3aed]">{{ event.start_date|date:"M d, Y" }}{% if event.end_date != event.start_date %} - {{ event.end_date|date:"M d, Y" }}{% endif %}</p>
+                <div><h3 class="font-semibold text-[#182235]">{{ event.title }}</h3>{% if event.description %}<p class="mt-1 text-sm text-slate-600">{{ event.description }}</p>{% endif %}</div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="px-5 py-8 text-sm text-slate-500">No calendar events are available.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

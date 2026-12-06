@@ -9,6 +9,7 @@ from django.core.paginator import Paginator
 from django.db.models import Prefetch, Q, Sum
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import Http404
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -157,7 +158,7 @@ def _base_finance_context():
 @permission_required('finance.view_expense', raise_exception=True)
 def finance_dashboard(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
     context = _base_finance_context()
     context['active_finance_tab'] = 'dashboard'
     return render(request, 'finance/dashboard.html', context)
@@ -167,7 +168,7 @@ def finance_dashboard(request):
 @permission_required('finance.view_expense', raise_exception=True)
 def expense_list(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     expenses = Expense.objects.select_related('category', 'created_by').all()
     query = request.GET.get('q', '').strip()
@@ -236,7 +237,7 @@ def expense_list(request):
 @permission_required('finance.add_expense', raise_exception=True)
 def expense_create(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     if request.method == 'POST':
         form = ExpenseForm(request.POST, request.FILES)
@@ -254,7 +255,7 @@ def expense_create(request):
 @permission_required('finance.change_expense', raise_exception=True)
 def expense_update(request, pk):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
     expense = get_object_or_404(Expense, pk=pk)
     if request.method == 'POST':
         form = ExpenseForm(request.POST, request.FILES, instance=expense)
@@ -270,7 +271,7 @@ def expense_update(request, pk):
 @permission_required('finance.delete_expense', raise_exception=True)
 def expense_delete(request, pk):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
     expense = get_object_or_404(Expense, pk=pk)
     if request.method == 'POST':
         expense.delete()
@@ -282,7 +283,7 @@ def expense_delete(request, pk):
 @permission_required('finance.view_budget', raise_exception=True)
 def budget_management(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     budget_form = BudgetForm(prefix='budget')
     category_form = ExpenseCategoryForm(prefix='category')
@@ -326,7 +327,7 @@ def budget_management(request):
 @permission_required('finance.change_budget', raise_exception=True)
 def budget_update(request, pk):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
     budget = get_object_or_404(Budget, pk=pk)
     if request.method == 'POST':
         form = BudgetForm(request.POST, instance=budget, prefix='edit_budget')
@@ -345,7 +346,7 @@ def budget_update(request, pk):
 @permission_required('finance.view_income', raise_exception=True)
 def income_management(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     form = IncomeForm(prefix='income')
     if request.method == 'POST':
@@ -373,7 +374,7 @@ def income_management(request):
 @permission_required('finance.view_income', raise_exception=True)
 def profit_and_loss(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     year = int(request.GET.get('year', timezone.now().year))
     monthly_rows = []
@@ -423,7 +424,7 @@ def profit_and_loss(request):
 @permission_required('finance.view_monthlyfinancialreport', raise_exception=True)
 def monthly_reports(request):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
 
     today = timezone.now().date()
     year = int(request.GET.get('year', today.year))
@@ -497,7 +498,7 @@ def monthly_reports(request):
 @login_required
 def export_excel(request, report_type):
     if not _admin_guard(request):
-        raise Http404
+        raise PermissionDenied
     if report_type == 'expenses':
         queryset = Expense.objects.select_related('category', 'created_by').all()
         category_id = request.GET.get('category')

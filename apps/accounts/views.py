@@ -4,7 +4,7 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect
 from django.urls import reverse
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseForbidden, HttpResponseRedirect
 from django.contrib.auth.models import User
 
 from decimal import Decimal
@@ -37,6 +37,12 @@ def login_view(request):
         password = request.POST.get('password')
         user = authenticate(request, username=username, password=password)
         if user is not None:
+            if hasattr(user, 'director_profile') and not user.director_profile.approved:
+                messages.error(request, 'Your director account is awaiting administrator approval.')
+                return render(request, 'accounts/login.html')
+            if hasattr(user, 'director_profile') and not user.is_active:
+                messages.error(request, 'Your account is inactive.')
+                return render(request, 'accounts/login.html')
             login(request, user)
             return redirect('accounts:accounts_home')
         messages.error(request, 'Invalid username or password.')
@@ -97,7 +103,10 @@ def home(request):
     # Authenticated users: route to their dashboards
     profile = None
     role = None
-    if hasattr(request.user, 'student_profile'):
+    if hasattr(request.user, 'director_profile'):
+        profile = request.user.director_profile
+        role = 'director'
+    elif hasattr(request.user, 'student_profile'):
         profile = request.user.student_profile
         role = 'student'
     elif hasattr(request.user, 'teacher_profile'):
@@ -117,11 +126,67 @@ def home(request):
         return redirect('students_dashboard')
     if role == 'teacher':
         return redirect('teachers_dashboard')
+    if role == 'director':
+        return redirect('accounts:director_dashboard')
     return redirect('accounts:admin_dashboard')
 
 
 @login_required
+def director_dashboard(request):
+    if not hasattr(request.user, 'director_profile'):
+        return redirect('accounts:accounts_home')
+
+    director_profile = request.user.director_profile
+    if not director_profile.approved:
+        return redirect('accounts:accounts_home')
+
+    return render(request, 'accounts/director_dashboard.html', {
+        'director_profile': director_profile,
+    })
+
+
+@login_required
+def director_academic_reports(request):
+    if not hasattr(request.user, 'director_profile') or not request.user.director_profile.approved:
+        return redirect('accounts:accounts_home')
+
+    from apps.reports.models import BiWeeklyReport, ReportingPeriod
+
+    published_reports = BiWeeklyReport.objects.select_related(
+        'period'
+    ).filter(status='published').order_by('-published_at', '-created_at')[:100]
+
+    return render(request, 'accounts/director_academic_reports.html', {
+        'published_reports': published_reports,
+        'periods': ReportingPeriod.objects.filter(is_published=True).order_by('-year', '-start_date')[:12],
+    })
+
+
+@login_required
+def director_teacher_overview(request):
+    if not hasattr(request.user, 'director_profile') or not request.user.director_profile.approved:
+        return redirect('accounts:accounts_home')
+
+    teachers = TeacherProfile.objects.filter(approved=True)
+    department_rows = [
+        {
+            'department': department,
+            'count': teachers.filter(department=department).count(),
+        }
+        for department in teachers.values_list('department', flat=True).distinct().order_by('department')
+    ]
+    return render(request, 'accounts/director_teacher_overview.html', {
+        'department_rows': department_rows,
+        'approved_teacher_count': teachers.count(),
+        'approved_student_count': StudentProfile.objects.filter(approved=True).count(),
+    })
+
+
+@login_required
 def admin_dashboard(request):
+    if hasattr(request.user, 'director_profile'):
+        return HttpResponseForbidden('This section is restricted to administrators.')
+
     if not hasattr(request.user, 'admin_profile'):
         return redirect('accounts:accounts_home')
 
@@ -250,33 +315,50 @@ def admin_approvals(request):
     if not request.user.is_staff:
         return redirect('accounts:accounts_home')
 
-    from .models import AdminProfile
+    from .models import AdminProfile, DirectorProfile
     pending = AdminProfile.objects.filter(approved=False)
+    pending_directors = DirectorProfile.objects.filter(approved=False)
     if request.method == 'POST':
         action = request.POST.get('action')
         profile_id = request.POST.get('profile_id')
-        try:
-            ap = AdminProfile.objects.get(pk=profile_id)
-        except AdminProfile.DoesNotExist:
-            ap = None
-        if ap and action == 'approve':
-            # enforce max 10 admins
-            if AdminProfile.objects.filter(approved=True).count() >= 10:
-                messages.error(request, 'Cannot approve: admin limit reached.')
-            else:
-                ap.approved = True
-                # automatically mark email as verified at approval (verification flow removed)
-                ap.email_verified = True
-                ap.user.is_staff = True
-                ap.user.is_superuser = True
-                ap.user.save()
-                ap.save()
-                messages.success(request, f'Approved {ap.user.username}')
-        elif ap and action == 'reject':
-            ap.user.delete()
-            messages.success(request, 'Rejected and removed account.')
+        profile_type = request.POST.get('profile_type', 'admin')
+        if profile_type == 'director':
+            try:
+                profile = DirectorProfile.objects.get(pk=profile_id)
+            except DirectorProfile.DoesNotExist:
+                profile = None
+            if profile and action == 'approve':
+                profile.approved = True
+                profile.email_verified = True
+                profile.save()
+                messages.success(request, f'Approved {profile.user.username}')
+            elif profile and action == 'reject':
+                profile.user.delete()
+                messages.success(request, 'Rejected and removed account.')
+        else:
+            try:
+                profile = AdminProfile.objects.get(pk=profile_id)
+            except AdminProfile.DoesNotExist:
+                profile = None
+            if profile and action == 'approve':
+                if AdminProfile.objects.filter(approved=True).count() >= 10:
+                    messages.error(request, 'Cannot approve: admin limit reached.')
+                else:
+                    profile.approved = True
+                    profile.email_verified = True
+                    profile.user.is_staff = True
+                    profile.user.is_superuser = True
+                    profile.user.save()
+                    profile.save()
+                    messages.success(request, f'Approved {profile.user.username}')
+            elif profile and action == 'reject':
+                profile.user.delete()
+                messages.success(request, 'Rejected and removed account.')
 
-    return render(request, 'accounts/admin_approvals.html', {'pending': pending})
+    return render(request, 'accounts/admin_approvals.html', {
+        'pending': pending,
+        'pending_directors': pending_directors,
+    })
 
 
 @login_required

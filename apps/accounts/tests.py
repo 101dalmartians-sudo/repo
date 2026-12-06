@@ -1,22 +1,318 @@
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts.models import AdminProfile
+from apps.accounts.models import AdminProfile, DirectorProfile
+from apps.calendarapp.models import CalendarEvent
+from apps.grades.models import Grade
+from apps.leadership.models import LeadershipResource
 from apps.students.models import FinancialRecord, Payment, StudentProfile
 from apps.teachers.models import TeacherProfile
+
+
+class DirectorSecurityTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.director = User.objects.create_user(
+            username='security-director',
+            password='password123',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.profile = DirectorProfile.objects.create(
+            user=self.director,
+            approved=True,
+        )
+
+    def test_director_flags_are_non_privileged(self):
+        self.director.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertFalse(self.director.is_staff)
+        self.assertFalse(self.director.is_superuser)
+        self.assertTrue(self.profile.approved)
+
+        self.director.is_staff = True
+        self.director.is_superuser = True
+        self.director.save()
+        self.director.refresh_from_db()
+        self.assertFalse(self.director.is_staff)
+        self.assertFalse(self.director.is_superuser)
+
+    def test_unapproved_and_inactive_directors_cannot_login_or_access_urls(self):
+        unapproved = User.objects.create_user(username='pending-director', password='password123')
+        DirectorProfile.objects.create(user=unapproved, approved=False)
+
+        response = self.client.post(
+            reverse('accounts:login'),
+            {'username': 'pending-director', 'password': 'password123'},
+        )
+        self.assertContains(response, 'awaiting administrator approval')
+        self.assertFalse('_auth_user_id' in self.client.session)
+
+        inactive = User.objects.create_user(
+            username='inactive-director',
+            password='password123',
+            is_active=False,
+        )
+        DirectorProfile.objects.create(user=inactive, approved=True)
+        response = self.client.post(
+            reverse('accounts:login'),
+            {'username': 'inactive-director', 'password': 'password123'},
+        )
+        self.assertContains(response, 'Invalid username or password')
+
+    def test_approved_director_cannot_access_admin_or_finance(self):
+        self.client.login(username='security-director', password='password123')
+
+        self.assertEqual(self.client.get('/admin/').status_code, 403)
+
+        finance_urls = [
+            reverse('finance:finance_dashboard'),
+            reverse('finance:finance_expenses'),
+            reverse('finance:finance_expense_add'),
+            reverse('finance:finance_budget_management'),
+            reverse('finance:finance_income_management'),
+            reverse('finance:finance_profit_loss'),
+            reverse('finance:finance_monthly_reports'),
+            reverse('finance:finance_export_excel', args=['expenses']),
+        ]
+        for url in finance_urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertIn(response.status_code, (403, 404))
+
+    def test_director_cannot_mutate_role_specific_backend_endpoints(self):
+        self.client.login(username='security-director', password='password123')
+
+        forbidden_posts = [
+            (reverse('grades_entry'), {}),
+            (reverse('reports:admin_reports_dashboard'), {'action': 'publish'}),
+            (reverse('leadership:create_message'), {
+                'title': 'Unauthorized',
+                'category': 'operations',
+                'content': 'Unauthorized change.',
+            }),
+            (reverse('leadership:create_document'), {}),
+            (reverse('calendar_index'), {'title': 'Unauthorized event'}),
+        ]
+        for url, data in forbidden_posts:
+            with self.subTest(url=url):
+                response = self.client.post(url, data)
+                self.assertIn(response.status_code, (302, 403, 404))
+
+        read_only_urls = [
+            reverse('teachers_dashboard'),
+            reverse('teachers_attendance_workspace'),
+            reverse('teachers_exams_workspace'),
+            reverse('students_dashboard'),
+            reverse('student_profile'),
+        ]
+        for url in read_only_urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertIn(response.status_code, (302, 403, 404))
+
+    def test_director_can_read_leadership_but_not_private_media(self):
+        self.client.login(username='security-director', password='password123')
+
+        resources = self.client.get(reverse('leadership:resources'))
+        self.assertEqual(resources.status_code, 200)
+        self.assertContains(resources, 'READ ONLY')
+        self.assertNotContains(resources, 'Add resource')
+        self.assertNotContains(resources, 'Publish message')
+
+        self.assertEqual(
+            self.client.get(reverse('serve_media', args=['leadership_private/secret.pdf'])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse('serve_media', args=['finance/receipts/receipt.pdf'])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse('serve_media', args=['invoices/receipt.pdf'])).status_code,
+            404,
+        )
+
+
+class DirectorRevocationTests(TestCase):
+    def setUp(self):
+        media_dir = TemporaryDirectory()
+        self.addCleanup(media_dir.cleanup)
+        media_settings = self.settings(MEDIA_ROOT=media_dir.name)
+        media_settings.enable()
+        self.addCleanup(media_settings.disable)
+        self.director = User.objects.create_user(username='revocation-director', password='password123')
+        self.profile = DirectorProfile.objects.create(user=self.director, approved=True)
+        CalendarEvent.objects.create(
+            title='Private calendar test event',
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 1),
+            is_global=True,
+        )
+        self.resource = LeadershipResource.objects.create(
+            title='Test policy',
+            category='governance',
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('policy.pdf', b'%PDF-1.7\nexample'),
+        )
+        self.urls = [
+            reverse('accounts:director_dashboard'),
+            reverse('leadership:resources'),
+            reverse('leadership:open_document', args=[self.resource.pk]),
+            reverse('calendar_index'),
+            reverse('accounts:director_academic_reports'),
+            reverse('accounts:director_teacher_overview'),
+        ]
+        self.assertTrue(self.client.login(username='revocation-director', password='password123'))
+
+    def test_revoked_approval_denies_existing_session_on_every_workspace(self):
+        for url in self.urls:
+            with self.subTest(stage='approved', url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                response.close()
+        self.assertContains(self.client.get(reverse('calendar_index')), 'Private calendar test event')
+        session_key = self.client.session.session_key
+        self.profile.approved = False
+        self.profile.save(update_fields=['approved'])
+
+        for url in self.urls:
+            with self.subTest(stage='revoked', url=url):
+                response = self.client.get(url)
+                self.assertIn(response.status_code, (302, 403))
+                self.assertNotContains(response, 'Private calendar test event', status_code=response.status_code)
+                response.close()
+        self.assertEqual(self.client.session.session_key, session_key)
+        self.assertEqual(self.client.post(reverse('calendar_index')).status_code, 403)
+
+    def test_deactivation_denies_existing_session_on_every_workspace(self):
+        self.assertContains(self.client.get(reverse('calendar_index')), 'Private calendar test event')
+        self.director.is_active = False
+        self.director.save(update_fields=['is_active'])
+        for url in self.urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(response['Location'].startswith(reverse('accounts:login')))
+
+    def test_other_profiles_do_not_override_director_revocation_or_read_only_access(self):
+        TeacherProfile.objects.create(user=self.director, department='Test', approved=True)
+        AdminProfile.objects.create(user=self.director, approved=True)
+        self.assertEqual(self.client.get(reverse('accounts:admin_dashboard')).status_code, 403)
+        response = self.client.get(reverse('leadership:resources'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Add a document')
+        self.assertEqual(self.client.post(reverse('leadership:create_message'), {
+            'title': 'Unauthorized',
+            'category': 'operations',
+            'content': 'Unauthorized change',
+        }).status_code, 403)
+
+        self.profile.approved = False
+        self.profile.save(update_fields=['approved'])
+        for url in (reverse('calendar_index'), reverse('leadership:resources'),
+                    reverse('leadership:open_document', args=[self.resource.pk])):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_overlapping_roles_cannot_access_finances_or_change_grades(self):
+        student = StudentProfile.objects.create(
+            user=self.director, student_id='overlap-student', current_class='A', approved=True,
+        )
+        TeacherProfile.objects.create(user=self.director, department='Test', approved=True)
+        AdminProfile.objects.create(user=self.director, approved=True)
+        FinancialRecord.objects.create(
+            student=student, term='term1', year=2026, school_tuition=Decimal('1234.56'),
+        )
+        grade = Grade.objects.create(student=student, subject='Math', term='term1', percentage=65)
+        self.director.user_permissions.add(Permission.objects.get(codename='change_grade'))
+        CalendarEvent.objects.create(
+            title='Class-only event', start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 1), target_class='A', is_global=False,
+        )
+        self.assertRedirects(
+            self.client.get(reverse('accounts:accounts_home')),
+            reverse('accounts:director_dashboard'),
+        )
+        self.assertNotContains(self.client.get(reverse('calendar_index')), 'Class-only event')
+
+        for approved in (True, False):
+            self.profile.approved = approved
+            self.profile.save(update_fields=['approved'])
+            with self.subTest(approved=approved):
+                for url in (
+                    reverse('students_dashboard'),
+                    reverse('student_profile'),
+                    reverse('payment_receipt', args=['synthetic-receipt']),
+                    reverse('teachers_dashboard'),
+                    reverse('teachers_attendance_workspace'),
+                    reverse('reports:teacher_periods'),
+                    reverse('reports:admin_reports_dashboard'),
+                    reverse('finance:finance_dashboard'),
+                    reverse('finance:finance_export_excel', args=['expenses']),
+                    reverse('accounts:admin_dashboard'),
+                ):
+                    self.assertEqual(self.client.get(url).status_code, 403, url)
+                response = self.client.post(reverse('grades_entry'), {
+                    'student_id': str(student.pk), 'subject': 'Math',
+                    'term': 'term1', 'percentage': '88',
+                })
+                self.assertEqual(response.status_code, 403)
+                grade.refresh_from_db()
+                self.assertEqual(grade.percentage, Decimal('65'))
+                response = self.client.post(reverse('grades_entry'), {
+                    'student_id': str(student.pk), 'subject': 'Science',
+                    'term': 'term1', 'percentage': '88',
+                })
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(Grade.objects.filter(student=student).count(), 1)
+
+    def test_director_cannot_use_unlisted_media_or_post_to_read_only_views(self):
+        from django.conf import settings
+
+        attachment = Path(settings.MEDIA_ROOT) / 'assignments' / 'test.txt'
+        attachment.parent.mkdir()
+        attachment.write_text('private test attachment')
+        self.assertEqual(
+            self.client.get(reverse('serve_media', args=['assignments/test.txt'])).status_code, 404,
+        )
+        self.assertEqual(self.client.post(reverse('accounts:director_dashboard')).status_code, 403)
+        self.assertEqual(self.client.post(reverse('accounts:director_academic_reports')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:change_password')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('accounts:logout')).status_code, 302)
 
 
 class AccountsTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(username='student1', password='password123')
+
+    def test_director_profile_is_routed_to_directors_dashboard(self):
+        director_user = User.objects.create_user(username='director1', password='password123')
+        DirectorProfile.objects.create(user=director_user, approved=True)
+        self.client.login(username='director1', password='password123')
+
+        response = self.client.get(reverse('accounts:accounts_home'))
+        self.assertRedirects(response, reverse('accounts:director_dashboard'))
+
+        dashboard = self.client.get(reverse('accounts:director_dashboard'))
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, 'Welcome, Director')
+        self.assertContains(dashboard, 'Leadership Resources')
+        self.assertContains(dashboard, 'School Calendar')
+        self.assertContains(dashboard, 'Academic Reports')
+        self.assertContains(dashboard, 'Teacher Overview')
 
     def test_login_page_loads(self):
         response = self.client.get(reverse('accounts:login'))

@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts.models import AdminProfile
+from apps.accounts.models import DirectorProfile
 
 from .models import LeadershipResource
 
@@ -37,6 +38,52 @@ class LeadershipResourceTests(TestCase):
             username='student-user',
             password='password123',
         )
+
+    def test_director_has_read_only_leadership_access(self):
+        director = User.objects.create_user(
+            username='director-user',
+            password='password123',
+        )
+        DirectorProfile.objects.create(user=director, approved=True)
+        self.client.login(username='director-user', password='password123')
+
+        response = self.client.get(reverse('leadership:resources'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Add resource')
+        self.assertNotContains(response, 'Publish message')
+
+    def test_director_cannot_see_or_open_finance_resources(self):
+        director = User.objects.create_user(username='director-finance', password='password123')
+        DirectorProfile.objects.create(user=director, approved=True)
+        finance = LeadershipResource.objects.create(
+            title='Financial document', category='FINANCE',
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('finance.pdf', b'%PDF-1.7\nfinance'),
+        )
+        LeadershipResource.objects.create(
+            title='Financial message', category='finance',
+            resource_type=LeadershipResource.TYPE_MESSAGE, content='Financial details',
+        )
+        governance = LeadershipResource.objects.create(
+            title='Governance document', category='governance',
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('policy.pdf', b'%PDF-1.7\npolicy'),
+        )
+        self.client.login(username='director-finance', password='password123')
+        response = self.client.get(reverse('leadership:resources'))
+        self.assertNotContains(response, 'Financial document')
+        self.assertNotContains(response, 'Financial message')
+        self.assertContains(response, 'Governance document')
+        self.assertEqual(self.client.get(reverse('leadership:open_document', args=[finance.pk])).status_code, 404)
+        response = self.client.get(reverse('leadership:open_document', args=[governance.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
+        self.client.login(username='leadership-admin', password='password123')
+        self.assertContains(self.client.get(reverse('leadership:resources')), 'Financial document')
+        response = self.client.get(reverse('leadership:open_document', args=[finance.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
 
     def test_only_approved_admins_can_open_the_resources_page(self):
         self.client.login(username='student-user', password='password123')

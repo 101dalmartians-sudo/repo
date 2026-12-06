@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="mx-auto max-w-7xl space-y-6">
+    <header class="rounded-2xl bg-[#182235] p-6 text-white sm:p-8">
+        <p class="text-xs font-bold uppercase tracking-[0.18em] text-orange-200">Directors Portal</p>
+        <h1 class="mt-2 font-display text-3xl font-bold">Teacher Overview</h1>
+        <p class="mt-2 text-sm text-slate-200">Read-only oversight of approved teaching staff and student enrolment.</p>
+    </header>
+    <section class="grid gap-4 sm:grid-cols-2">
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm text-slate-500">Approved Teachers</p><p class="mt-2 text-3xl font-bold text-[#182235]">{{ approved_teacher_count }}</p></div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm text-slate-500">Approved Students</p><p class="mt-2 text-3xl font-bold text-[#182235]">{{ approved_student_count }}</p></div>
+    </section>
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-bold text-[#182235]">Approved Staff</h2></div>
+        {% if department_rows %}
+        <div class="divide-y divide-slate-200">
+            {% for row in department_rows %}
+            <article class="grid gap-2 px-5 py-4 sm:grid-cols-[1fr_1fr] sm:items-center">
+                <p class="font-semibold text-[#182235]">{{ row.department|default:"General" }}</p>
+                <p class="text-sm text-slate-600">{{ row.count }} approved teacher{{ row.count|pluralize }}</p>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="px-5 py-6 text-sm text-slate-500">No approved teachers are available.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
