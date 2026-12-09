@@ -12,6 +12,9 @@ COPY . .
 
 ENV DJANGO_SETTINGS_MODULE=aspireacademy.settings
 
+# staticfiles/ is excluded from the build context, so build it here; the key is a throwaway used only for this command.
+RUN DJANGO_SECRET_KEY=build-only-not-a-secret python manage.py collectstatic --noinput
+
 RUN adduser --disabled-password --gecos "" appuser && chown -R appuser /app
 USER appuser
 
