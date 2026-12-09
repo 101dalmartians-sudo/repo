@@ -1,6 +1,7 @@
-from django.db import models
-from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import Q
 
 
 class AdminProfile(models.Model):
@@ -20,9 +21,15 @@ class DirectorProfile(models.Model):
     def __str__(self):
         return f"{self.user.username} (director)"
 
+    def clean(self):
+        super().clean()
+        if self.user_id and User.objects.using(self._state.db).filter(
+            Q(is_staff=True) | Q(is_superuser=True), pk=self.user_id,
+        ).exists():
+            raise ValidationError({
+                'user': 'Staff and superuser accounts cannot have a Director profile.',
+            })
+
     def save(self, *args, **kwargs):
+        self.clean()
         super().save(*args, **kwargs)
-        if self.user.is_staff or self.user.is_superuser:
-            self.user.is_staff = False
-            self.user.is_superuser = False
-            self.user.save(update_fields=['is_staff', 'is_superuser'])

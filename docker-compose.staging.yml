@@ -1,0 +1,25 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    entrypoint: ["sh", "/app/entrypoint.sh"]
+    environment:
+      APP_ENVIRONMENT: staging
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: ${STAGING_DJANGO_SECRET_KEY:?Set a staging-only secret}
+      ALLOWED_HOSTS: ${STAGING_ALLOWED_HOSTS:?Set staging hosts}
+      CSRF_TRUSTED_ORIGINS: ${STAGING_CSRF_TRUSTED_ORIGINS:?Set staging origins}
+      DATABASE_URL: ${STAGING_DATABASE_URL:?Set a staging-only database URL}
+      STAGING_DB_EXPECTED_HOST: ${STAGING_DB_EXPECTED_HOST:?Set the approved staging database host}
+      STAGING_DB_EXPECTED_PORT: ${STAGING_DB_EXPECTED_PORT:?Set the approved staging database port}
+      STAGING_DB_EXPECTED_NAME: ${STAGING_DB_EXPECTED_NAME:?Set the approved staging database name}
+      DJANGO_EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      CELERY_TASK_ALWAYS_EAGER: "True"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - staging_media:/data/media
+
+volumes:
+  staging_media:

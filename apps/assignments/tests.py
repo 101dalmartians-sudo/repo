@@ -98,6 +98,24 @@ class AssignmentUploadTests(TestCase):
         self.assertEqual(response.get('Content-Disposition'), 'inline; filename="math.pdf"')
         response.close()
 
+    def test_assignment_media_cannot_be_accessed_directly(self):
+        assignment = Assignment.objects.create(
+            title='Private worksheet',
+            subject='Mathematics',
+            target_class='Form 1',
+            due_date=self._future_due_date(),
+            file_attachment=SimpleUploadedFile('private.pdf', b'PDF content'),
+            uploaded_by=self.teacher_profile,
+        )
+        self.client.logout()
+        media_url = reverse('serve_media', args=[assignment.file_attachment.name])
+        self.assertEqual(self.client.get(media_url).status_code, 404)
+        self.client.login(username='student1', password='password123')
+        self.assertEqual(self.client.get(media_url).status_code, 404)
+        response = self.client.get(reverse('assignment_attachment_download', args=[assignment.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
     def test_unauthorized_student_cannot_access_attachment_endpoint(self):
         assignment = Assignment.objects.create(
             title='Chem worksheet',

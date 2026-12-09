@@ -19,36 +19,20 @@ def _is_approved_admin(user):
         return False
 
 
-def _can_view_leadership(user):
-    if not user.is_authenticated or not user.is_active:
-        return False
-    try:
-        return user.director_profile.approved
-    except AttributeError:
-        return _is_approved_admin(user)
-
-
 @login_required
 @require_GET
 def resources(request):
-    if not _can_view_leadership(request.user):
-        return HttpResponseForbidden('This section is restricted to approved administrators and directors.')
+    if not _is_approved_admin(request.user):
+        return HttpResponseForbidden('This section is restricted to approved administrators.')
 
     return render(request, 'leadership/resources.html', _page_context(
-        request.user, can_manage=_is_approved_admin(request.user),
+        can_manage=True,
     ))
 
 
-def _visible_resources(user):
-    resources = LeadershipResource.objects.filter(is_archived=False)
-    if hasattr(user, 'director_profile'):
-        resources = resources.exclude(category__iexact='finance')
-    return resources
-
-
-def _page_context(user, document_form=None, message_form=None, can_manage=None):
+def _page_context(document_form=None, message_form=None, can_manage=None):
     return {
-        'resources': _visible_resources(user),
+        'resources': LeadershipResource.objects.filter(is_archived=False),
         'document_form': document_form or DocumentResourceForm(),
         'message_form': message_form or MessageResourceForm(),
         'can_manage_leadership': bool(can_manage),
@@ -70,7 +54,6 @@ def create_document(request):
         return redirect('leadership:resources')
 
     return render(request, 'leadership/resources.html', _page_context(
-        request.user,
         document_form=form,
         can_manage=True,
     ), status=400)
@@ -91,7 +74,6 @@ def create_message(request):
         return redirect('leadership:resources')
 
     return render(request, 'leadership/resources.html', _page_context(
-        request.user,
         message_form=form,
         can_manage=True,
     ), status=400)
@@ -100,11 +82,11 @@ def create_message(request):
 @login_required
 @require_GET
 def open_document(request, pk):
-    if not _can_view_leadership(request.user):
-        return HttpResponseForbidden('This section is restricted to approved administrators and directors.')
+    if not _is_approved_admin(request.user):
+        return HttpResponseForbidden('This section is restricted to approved administrators.')
 
     resource = get_object_or_404(
-        _visible_resources(request.user),
+        LeadershipResource.objects.filter(is_archived=False),
         pk=pk,
         resource_type=LeadershipResource.TYPE_DOCUMENT,
     )

@@ -109,14 +109,17 @@ DATABASES = {
     }
 }
 
-# Allow DATABASE_URL style environment via dj-database-url if available
-try:
-    import dj_database_url
-    database_url = os.environ.get('DATABASE_URL')
-    if database_url:
+# Allow DATABASE_URL style environment via dj-database-url.
+database_url = os.environ.get('DATABASE_URL')
+if database_url:
+    try:
+        import dj_database_url
+    except ImportError:
+        raise ImproperlyConfigured('DATABASE_URL requires dj-database-url.') from None
+    try:
         DATABASES['default'] = dj_database_url.parse(database_url, conn_max_age=600)
-except Exception:
-    pass
+    except (ValueError, KeyError):
+        raise ImproperlyConfigured('Invalid DATABASE_URL configuration.') from None
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = []

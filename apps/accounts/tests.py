@@ -1,23 +1,197 @@
 from datetime import date, timedelta
 from decimal import Decimal
+import os
 from pathlib import Path
+import runpy
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.contrib.auth.models import Permission
+from django.conf import settings
 from django.core import mail
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase
+from django.core.management.base import CommandError
+from django.http import Http404
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import AdminProfile, DirectorProfile
+from apps.accounts.management.commands import migrate_staging
 from apps.calendarapp.models import CalendarEvent
 from apps.grades.models import Grade
 from apps.leadership.models import LeadershipResource
 from apps.students.models import FinancialRecord, Payment, StudentProfile
 from apps.teachers.models import TeacherProfile
+from aspireacademy.media_views import serve_media
+
+
+class PublicMediaSecurityTests(SimpleTestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.media_root = Path(self.temp.name) / 'media'
+        self.media_root.mkdir()
+        self.settings_override = self.settings(MEDIA_ROOT=self.media_root)
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+        public = self.media_root / 'news'
+        public.mkdir()
+        (public / 'public.txt').write_bytes(b'public')
+
+    def test_public_file_is_served_and_traversal_is_denied(self):
+        response = self.client.get(reverse('serve_media', args=['news/public.txt']))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'public')
+        response.close()
+        request = RequestFactory().get('/')
+        for path in ('../outside.txt', 'news/../../outside.txt', '/absolute.txt'):
+            with self.subTest(path=path), self.assertRaises(Http404):
+                serve_media(request, path)
+
+    def test_symlinks_to_private_and_outside_files_are_denied(self):
+        private = self.media_root / 'leadership_private'
+        private.mkdir()
+        (private / 'private.txt').write_bytes(b'private')
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+        (outside / 'outside.txt').write_bytes(b'outside')
+        try:
+            (self.media_root / 'private-alias').symlink_to(private, target_is_directory=True)
+            (self.media_root / 'news' / 'nested-alias').symlink_to(outside, target_is_directory=True)
+            (self.media_root / 'news' / 'file-alias.txt').symlink_to(private / 'private.txt')
+        except OSError as exc:
+            self.skipTest(f'Symlink creation is unavailable: {exc.__class__.__name__}')
+        for path in ('private-alias/private.txt', 'news/nested-alias/outside.txt', 'news/file-alias.txt'):
+            with self.subTest(path=path):
+                response = self.client.get(reverse('serve_media', args=[path]))
+                try:
+                    self.assertEqual(response.status_code, 404)
+                finally:
+                    response.close()
+
+    def test_missing_files_and_filesystem_errors_return_404(self):
+        self.assertEqual(self.client.get(reverse('serve_media', args=['news/missing.txt'])).status_code, 404)
+        with patch.object(Path, 'resolve', side_effect=PermissionError):
+            with self.assertRaises(Http404):
+                serve_media(RequestFactory().get('/'), 'news/public.txt')
+
+
+class DatabaseURLSettingsTests(SimpleTestCase):
+    def test_invalid_database_url_does_not_fall_back_to_sqlite(self):
+        settings_file = Path(__file__).resolve().parents[2] / 'aspireacademy' / 'settings.py'
+        with patch.dict(os.environ, {
+            'DJANGO_DEBUG': 'True',
+            'DATABASE_URL': 'invalid-scheme://user:synthetic-secret@host/database',
+        }):
+            with self.assertRaisesMessage(ImproperlyConfigured, 'Invalid DATABASE_URL') as raised:
+                runpy.run_path(str(settings_file))
+        self.assertNotIn('synthetic-secret', str(raised.exception))
+
+    def test_valid_postgresql_database_url_is_used(self):
+        settings_file = Path(__file__).resolve().parents[2] / 'aspireacademy' / 'settings.py'
+        with patch.dict(os.environ, {
+            'DJANGO_DEBUG': 'True',
+            'DATABASE_URL': 'postgresql://synthetic:synthetic@localhost/synthetic',
+        }):
+            configured = runpy.run_path(str(settings_file))
+        self.assertEqual(configured['DATABASES']['default']['ENGINE'], 'django.db.backends.postgresql')
+        self.assertEqual(configured['DATABASES']['default']['NAME'], 'synthetic')
+
+    def test_sqlite_url_and_unset_database_url(self):
+        settings_file = Path(__file__).resolve().parents[2] / 'aspireacademy' / 'settings.py'
+        for url in ('sqlite:///:memory:', ''):
+            with self.subTest(url=url), patch.dict(os.environ, {
+                'DJANGO_DEBUG': 'True',
+                'DATABASE_URL': url,
+                'DATABASE_ENGINE': 'django.db.backends.sqlite3',
+                'DATABASE_NAME': ':memory:',
+            }):
+                configured = runpy.run_path(str(settings_file))
+                self.assertEqual(configured['DATABASES']['default']['ENGINE'], 'django.db.backends.sqlite3')
+                self.assertEqual(configured['DATABASES']['default']['NAME'], ':memory:')
+
+
+class StagingMigrationSafetyTests(SimpleTestCase):
+    def setUp(self):
+        self.environment = {
+            'APP_ENVIRONMENT': 'staging',
+            'DATABASE_URL': 'postgresql://synthetic',
+            'STAGING_DB_EXPECTED_HOST': 'staging-db',
+            'STAGING_DB_EXPECTED_PORT': '5432',
+            'STAGING_DB_EXPECTED_NAME': 'staging',
+        }
+        self.database = {
+            'ENGINE': 'django.db.backends.postgresql',
+            'HOST': 'staging-db',
+            'PORT': '5432',
+            'NAME': 'staging',
+            'OPTIONS': {'sslmode': 'require'},
+        }
+
+    def test_only_matching_explicit_staging_target_runs_migrations(self):
+        with patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(settings, 'DATABASES', {'default': self.database}), \
+                patch.object(migrate_staging, 'call_command') as migrate:
+            migrate_staging.Command().handle(verbosity=0)
+        migrate.assert_called_once_with('migrate', database='default', interactive=False, verbosity=0)
+
+    def test_unverified_targets_are_rejected_without_migrating(self):
+        cases = [
+            ({'APP_ENVIRONMENT': 'production'}, {}),
+            ({'DATABASE_URL': ''}, {}),
+            ({'STAGING_DB_EXPECTED_HOST': ''}, {}),
+            ({}, {'ENGINE': 'django.db.backends.sqlite3'}),
+            ({}, {'HOST': 'production-db'}),
+            ({}, {'PORT': '5433'}),
+            ({}, {'NAME': 'production'}),
+            ({}, {'OPTIONS': {'host': 'production-db'}}),
+            ({}, {'OPTIONS': {'service': 'production'}}),
+        ]
+        for environment_changes, database_changes in cases:
+            with self.subTest(environment=environment_changes, database=database_changes):
+                environment = {**self.environment, **environment_changes}
+                database = {**self.database, **database_changes}
+                with patch.dict(os.environ, environment, clear=True), \
+                        patch.object(settings, 'DATABASES', {'default': database}), \
+                        patch.object(migrate_staging, 'call_command') as migrate:
+                    with self.assertRaises(CommandError):
+                        migrate_staging.Command().handle(verbosity=0)
+                    migrate.assert_not_called()
+
+
+class DirectorProvisioningTests(TestCase):
+    def test_staff_and_superusers_are_rejected_without_changing_their_accounts(self):
+        for staff, superuser in ((True, False), (False, True), (True, True)):
+            with self.subTest(staff=staff, superuser=superuser):
+                user = User.objects.create_user(
+                    username=f'privileged-{staff}-{superuser}',
+                    is_staff=staff, is_superuser=superuser,
+                )
+                AdminProfile.objects.create(user=user, approved=True)
+                with self.assertRaises(ValidationError):
+                    DirectorProfile.objects.create(user=user, approved=True)
+                user.refresh_from_db()
+                self.assertEqual(user.is_staff, staff)
+                self.assertEqual(user.is_superuser, superuser)
+                self.assertTrue(user.admin_profile.approved)
+                self.assertFalse(DirectorProfile.objects.filter(user=user).exists())
+
+    def test_admin_form_reports_invalid_privileged_user(self):
+        admin = User.objects.create_superuser(username='director-admin', password='password123')
+        target = User.objects.create_superuser(username='existing-admin', password='password123')
+        self.client.force_login(admin)
+        response = self.client.post(reverse('admin:accounts_directorprofile_add'), {
+            'user': target.pk, 'approved': 'on',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Staff and superuser accounts cannot have a Director profile.')
+        target.refresh_from_db()
+        self.assertTrue(target.is_staff)
+        self.assertTrue(target.is_superuser)
+        self.assertFalse(DirectorProfile.objects.filter(user=target).exists())
 
 
 class DirectorSecurityTests(TestCase):
@@ -26,8 +200,6 @@ class DirectorSecurityTests(TestCase):
         self.director = User.objects.create_user(
             username='security-director',
             password='password123',
-            is_staff=True,
-            is_superuser=True,
         )
         self.profile = DirectorProfile.objects.create(
             user=self.director,
@@ -122,14 +294,11 @@ class DirectorSecurityTests(TestCase):
                 response = self.client.get(url)
                 self.assertIn(response.status_code, (302, 403, 404))
 
-    def test_director_can_read_leadership_but_not_private_media(self):
+    def test_director_cannot_read_leadership_or_private_media(self):
         self.client.login(username='security-director', password='password123')
 
         resources = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(resources.status_code, 200)
-        self.assertContains(resources, 'READ ONLY')
-        self.assertNotContains(resources, 'Add resource')
-        self.assertNotContains(resources, 'Publish message')
+        self.assertEqual(resources.status_code, 403)
 
         self.assertEqual(
             self.client.get(reverse('serve_media', args=['leadership_private/secret.pdf'])).status_code,
@@ -180,7 +349,11 @@ class DirectorRevocationTests(TestCase):
         for url in self.urls:
             with self.subTest(stage='approved', url=url):
                 response = self.client.get(url)
-                self.assertEqual(response.status_code, 200)
+                expected = 403 if url in (
+                    reverse('leadership:resources'),
+                    reverse('leadership:open_document', args=[self.resource.pk]),
+                ) else 200
+                self.assertEqual(response.status_code, expected)
                 response.close()
         self.assertContains(self.client.get(reverse('calendar_index')), 'Private calendar test event')
         session_key = self.client.session.session_key
@@ -211,8 +384,7 @@ class DirectorRevocationTests(TestCase):
         AdminProfile.objects.create(user=self.director, approved=True)
         self.assertEqual(self.client.get(reverse('accounts:admin_dashboard')).status_code, 403)
         response = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'Add a document')
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(self.client.post(reverse('leadership:create_message'), {
             'title': 'Unauthorized',
             'category': 'operations',
@@ -310,6 +482,7 @@ class AccountsTests(TestCase):
         self.assertEqual(dashboard.status_code, 200)
         self.assertContains(dashboard, 'Welcome, Director')
         self.assertContains(dashboard, 'Leadership Resources')
+        self.assertContains(dashboard, 'Temporarily unavailable pending an access policy review.')
         self.assertContains(dashboard, 'School Calendar')
         self.assertContains(dashboard, 'Academic Reports')
         self.assertContains(dashboard, 'Teacher Overview')

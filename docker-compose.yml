@@ -3,7 +3,7 @@ version: '3.9'
 services:
   web:
     build: .
-    command: sh -c "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"
+    command: python manage.py runserver 0.0.0.0:8000
     ports:
       - "8000:8000"
     volumes:
@@ -15,8 +15,7 @@ services:
       DJANGO_EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
       DEFAULT_FROM_EMAIL: noreply@aspireacademy.local
       CELERY_TASK_ALWAYS_EAGER: "True"
-      # Optional DATABASE_URL for production. When not set, default sqlite will be used.
-      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_URL: ""
 
   redis:
     image: redis:7-alpine

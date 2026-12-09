@@ -1,7 +1,9 @@
 import os
 import tempfile
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
+from django.contrib.admin.models import LogEntry
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
@@ -39,7 +41,7 @@ class LeadershipResourceTests(TestCase):
             password='password123',
         )
 
-    def test_director_has_read_only_leadership_access(self):
+    def test_director_cannot_access_leadership(self):
         director = User.objects.create_user(
             username='director-user',
             password='password123',
@@ -48,11 +50,9 @@ class LeadershipResourceTests(TestCase):
         self.client.login(username='director-user', password='password123')
 
         response = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'Add resource')
-        self.assertNotContains(response, 'Publish message')
+        self.assertEqual(response.status_code, 403)
 
-    def test_director_cannot_see_or_open_finance_resources(self):
+    def test_director_cannot_open_documents_regardless_of_category(self):
         director = User.objects.create_user(username='director-finance', password='password123')
         DirectorProfile.objects.create(user=director, approved=True)
         finance = LeadershipResource.objects.create(
@@ -65,25 +65,127 @@ class LeadershipResourceTests(TestCase):
             resource_type=LeadershipResource.TYPE_MESSAGE, content='Financial details',
         )
         governance = LeadershipResource.objects.create(
-            title='Governance document', category='governance',
+            title='Misclassified financial document', category='governance',
             resource_type=LeadershipResource.TYPE_DOCUMENT,
             document=SimpleUploadedFile('policy.pdf', b'%PDF-1.7\npolicy'),
         )
         self.client.login(username='director-finance', password='password123')
         response = self.client.get(reverse('leadership:resources'))
-        self.assertNotContains(response, 'Financial document')
-        self.assertNotContains(response, 'Financial message')
-        self.assertContains(response, 'Governance document')
-        self.assertEqual(self.client.get(reverse('leadership:open_document', args=[finance.pk])).status_code, 404)
-        response = self.client.get(reverse('leadership:open_document', args=[governance.pk]))
-        self.assertEqual(response.status_code, 200)
-        response.close()
+        self.assertEqual(response.status_code, 403)
+        for resource in (finance, governance):
+            with self.subTest(category=resource.category):
+                self.assertEqual(
+                    self.client.get(reverse('leadership:open_document', args=[resource.pk])).status_code,
+                    403,
+                )
 
         self.client.login(username='leadership-admin', password='password123')
         self.assertContains(self.client.get(reverse('leadership:resources')), 'Financial document')
-        response = self.client.get(reverse('leadership:open_document', args=[finance.pk]))
-        self.assertEqual(response.status_code, 200)
-        response.close()
+        for resource in (finance, governance):
+            response = self.client.get(reverse('leadership:open_document', args=[resource.pk]))
+            self.assertEqual(response.status_code, 200)
+            response.close()
+
+    def test_director_review_requires_explicit_non_financial_classification_and_approval(self):
+        director = User.objects.create_user(username='review-director', password='password123')
+        profile = DirectorProfile.objects.create(user=director, approved=True)
+        resource = LeadershipResource.objects.create(
+            title='Financial content misclassified by category', category='governance',
+            resource_type=LeadershipResource.TYPE_MESSAGE, content='Synthetic financial content.',
+        )
+        self.assertFalse(resource.eligible_for_director(director))
+        resource.director_classification = LeadershipResource.DIRECTOR_NON_FINANCIAL
+        resource.save()
+        self.assertFalse(resource.eligible_for_director(director))
+        with self.assertRaises(ValidationError):
+            resource.approve_director_release(self.other_user)
+        resource.approve_director_release(self.admin)
+        self.assertTrue(resource.eligible_for_director(director))
+
+        self.client.force_login(director)
+        self.assertEqual(self.client.get(reverse('leadership:resources')).status_code, 403)
+        profile.approved = False
+        profile.save(update_fields=['approved'])
+        self.assertFalse(resource.eligible_for_director(director))
+        profile.approved = True
+        profile.save(update_fields=['approved'])
+        director.is_active = False
+        director.save(update_fields=['is_active'])
+        self.assertFalse(resource.eligible_for_director(director))
+
+        resource.category = 'FINANCE'
+        resource.save(update_fields=['category'])
+        with self.assertRaises(ValidationError):
+            resource.approve_director_release(self.admin)
+        self.assertFalse(resource.director_review_digest)
+
+    def test_director_review_is_invalidated_by_changes_and_file_replacement(self):
+        director = User.objects.create_user(username='review-file-director', password='password123')
+        DirectorProfile.objects.create(user=director, approved=True)
+        resource = LeadershipResource.objects.create(
+            title='Policy', category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('reviewed.pdf', b'%PDF-1.7\nreviewed'),
+        )
+        stale = LeadershipResource.objects.get(pk=resource.pk)
+        resource.approve_director_release(self.admin)
+        self.assertTrue(resource.eligible_for_director(director))
+        with open(resource.document.path, 'wb') as document:
+            document.write(b'%PDF-1.7\nmodified')
+        self.assertFalse(resource.eligible_for_director(director))
+
+        resource.approve_director_release(self.admin)
+        stale.title = 'Changed policy'
+        stale.save(update_fields=['title'])
+        self.assertFalse(resource.eligible_for_director(director))
+        resource.refresh_from_db()
+        self.assertIsNone(resource.director_reviewed_by)
+        resource.title = 'Policy'
+        resource.save(update_fields=['title'])
+        self.assertFalse(resource.eligible_for_director(director))
+        resource.approve_director_release(self.admin)
+        LeadershipResource.objects.filter(pk=resource.pk).update(title='Changed via bulk update')
+        self.assertFalse(resource.eligible_for_director(director))
+
+    def test_admin_can_record_and_revoke_review_without_enabling_director_access(self):
+        resource = LeadershipResource.objects.create(
+            title='Policy review', category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
+            resource_type=LeadershipResource.TYPE_MESSAGE, content='Synthetic policy.',
+        )
+        director = User.objects.create_user(username='action-director', password='password123')
+        DirectorProfile.objects.create(user=director, approved=True)
+        self.client.force_login(self.admin)
+        url = reverse('admin:leadership_leadershipresource_changelist')
+        response = self.client.post(url, {
+            'action': 'approve_director_release',
+            '_selected_action': [str(resource.pk)],
+        }, follow=True)
+        self.assertContains(response, 'Director access remains disabled.')
+        resource.refresh_from_db()
+        self.assertTrue(resource.eligible_for_director(director))
+        self.unapproved_admin.is_staff = True
+        self.unapproved_admin.save(update_fields=['is_staff'])
+        self.unapproved_admin.user_permissions.add(
+            Permission.objects.get(codename='change_leadershipresource'),
+        )
+        self.client.force_login(self.unapproved_admin)
+        response = self.client.post(url, {
+            'action': 'revoke_director_release',
+            '_selected_action': [str(resource.pk)],
+        }, follow=True)
+        self.assertContains(response, 'Only approved administrators can revoke a review.')
+        self.assertTrue(resource.eligible_for_director(director))
+        self.client.force_login(self.admin)
+        self.client.post(url, {
+            'action': 'revoke_director_release',
+            '_selected_action': [str(resource.pk)],
+        })
+        self.assertFalse(resource.eligible_for_director(director))
+        self.assertEqual(LogEntry.objects.filter(object_id=str(resource.pk)).count(), 2)
+        self.client.force_login(director)
+        self.assertEqual(self.client.get(reverse('leadership:resources')).status_code, 403)
 
     def test_only_approved_admins_can_open_the_resources_page(self):
         self.client.login(username='student-user', password='password123')
@@ -161,6 +263,7 @@ class LeadershipResourceTests(TestCase):
             {
                 'title': 'Updated briefing',
                 'category': 'governance',
+                'director_classification': 'restricted',
                 'resource_type': LeadershipResource.TYPE_MESSAGE,
                 'content': 'Updated management guidance.',
                 'is_archived': '',
@@ -183,6 +286,7 @@ class LeadershipResourceTests(TestCase):
         response = self.client.post(add_url, {
             'title': 'Published message',
             'category': 'governance',
+            'director_classification': 'restricted',
             'resource_type': LeadershipResource.TYPE_MESSAGE,
             'content': 'This is a management update.',
             'is_archived': '',
@@ -193,6 +297,7 @@ class LeadershipResourceTests(TestCase):
         response = self.client.post(add_url, {
             'title': 'Invalid document',
             'category': 'governance',
+            'director_classification': 'restricted',
             'resource_type': LeadershipResource.TYPE_DOCUMENT,
             'content': '',
             'is_archived': '',
