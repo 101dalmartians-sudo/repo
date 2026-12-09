@@ -194,6 +194,76 @@ class DirectorProvisioningTests(TestCase):
         self.assertFalse(DirectorProfile.objects.filter(user=target).exists())
 
 
+class LoginCsrfTests(TestCase):
+    ORIGIN = 'https://aspire-portal.onrender.com'
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='csrf-user', password='password123')
+        self.client = Client(enforce_csrf_checks=True, HTTP_HOST='aspire-portal.onrender.com')
+        self.url = reverse('accounts:login')
+        patcher = self.settings(
+            CSRF_COOKIE_SECURE=True, SESSION_COOKIE_SECURE=True, SECURE_SSL_REDIRECT=False,
+            ALLOWED_HOSTS=['aspire-portal.onrender.com'], CSRF_TRUSTED_ORIGINS=[self.ORIGIN],
+        )
+        patcher.enable()
+        self.addCleanup(patcher.disable)
+
+    def _token(self):
+        response = self.client.get(self.url, secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'csrfmiddlewaretoken')
+        self.assertTrue(self.client.cookies['csrftoken']['secure'])
+        return self.client.cookies['csrftoken'].value, response.content.decode()
+
+    def _post(self, data, **extra):
+        return self.client.post(self.url, data, secure=True, HTTP_ORIGIN=self.ORIGIN, **extra)
+
+    def test_login_page_is_not_cacheable_and_always_sets_the_csrf_cookie(self):
+        response = self.client.get(self.url, secure=True)
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertIn('csrftoken', response.cookies)
+
+    def test_post_without_or_with_wrong_token_is_rejected(self):
+        self._token()
+        credentials = {'username': 'csrf-user', 'password': 'password123'}
+        self.assertEqual(self._post(credentials).status_code, 403)
+        self.assertEqual(self._post({**credentials, 'csrfmiddlewaretoken': 'x' * 64}).status_code, 403)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_login_form_has_one_token_and_posts_to_login_endpoint(self):
+        _, html = self._token()
+        self.assertEqual(html.count('<form'), 1)
+        self.assertEqual(html.count('name="csrfmiddlewaretoken"'), 1)
+        self.assertIn(f'action="{self.url}"', html)
+        self.assertLess(html.index('<form'), html.index('csrfmiddlewaretoken'))
+        self.assertLess(html.index('csrfmiddlewaretoken'), html.index('</form>'))
+
+    def test_reusing_a_token_after_login_is_rejected_by_csrf(self):
+        import re
+        _, html = self._token()
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', html).group(1)
+        data = {'username': 'csrf-user', 'password': 'password123', 'csrfmiddlewaretoken': token}
+        self.assertEqual(self._post(data).status_code, 302)
+        self.assertEqual(self._post(data).status_code, 403)
+
+    def test_valid_token_logs_in_and_keeps_role_routing(self):
+        import re
+        _, html = self._token()
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', html).group(1)
+        response = self._post({'username': 'csrf-user', 'password': 'password123', 'csrfmiddlewaretoken': token})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], reverse('accounts:accounts_home'))
+        self.assertEqual(int(self.client.session['_auth_user_id']), self.user.pk)
+
+    def test_invalid_credentials_with_valid_token_show_login_error_not_csrf_failure(self):
+        import re
+        _, html = self._token()
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', html).group(1)
+        response = self._post({'username': 'csrf-user', 'password': 'wrong', 'csrfmiddlewaretoken': token})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Invalid username or password.')
+
+
 class DirectorSecurityTests(TestCase):
     def setUp(self):
         self.client = Client()

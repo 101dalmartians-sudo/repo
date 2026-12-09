@@ -3,6 +3,8 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.urls import reverse
 from django.http import HttpResponseForbidden, HttpResponseRedirect
 from django.contrib.auth.models import User
@@ -28,6 +30,8 @@ from apps.grades.models import Grade
 from apps.reports.services import BiWeeklyReportService
 
 
+@never_cache
+@ensure_csrf_cookie
 def login_view(request):
     if request.user.is_authenticated:
         return redirect('accounts:accounts_home')

@@ -11,7 +11,7 @@
         {% endfor %}
     {% endif %}
 
-    <form method="post" class="mt-8 space-y-5">
+    <form method="post" action="{% url 'accounts:login' %}" class="mt-8 space-y-5" data-login-form>
         {% csrf_token %}
         <div>
             <label class="block text-sm font-medium text-slate-700">Username</label>
@@ -24,4 +24,15 @@
         <button type="submit" class="w-full rounded-2xl bg-academy px-4 py-3 text-white shadow-sm transition hover:bg-red-700">Login</button>
     </form>
 </div>
+<script>
+    // A successful login rotates the CSRF token, so a second submit of the same form would be rejected.
+    document.querySelector('[data-login-form]').addEventListener('submit', function (event) {
+        if (this.dataset.submitted) {
+            event.preventDefault();
+            return;
+        }
+        this.dataset.submitted = '1';
+        this.querySelector('button[type="submit"]').disabled = true;
+    });
+</script>
 {% endblock %}
