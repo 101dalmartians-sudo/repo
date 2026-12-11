@@ -48,7 +48,7 @@ class LeadershipResourceAdmin(admin.ModelAdmin):
             else:
                 approved += 1
         if approved:
-            self.message_user(request, f'{approved} resource(s) reviewed. Director access remains disabled.')
+            self.message_user(request, f'{approved} resource(s) reviewed and released to approved Directors.')
 
     @admin.action(description='Revoke Director release review')
     def revoke_director_release(self, request, queryset):

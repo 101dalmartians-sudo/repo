@@ -25,5 +25,21 @@
         <p class="px-5 py-6 text-sm text-slate-500">No approved teachers are available.</p>
         {% endif %}
     </section>
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-bold text-[#182235]">Teacher Details</h2></div>
+        <p class="px-5 pt-4 text-sm text-slate-600">Class allocations are not available in the portal.</p>
+        <div class="divide-y divide-slate-200">
+            {% for teacher in teachers %}
+            <article class="px-5 py-4">
+                <h3 class="font-semibold text-[#182235]">{{ teacher.user.get_full_name|default:teacher.user.username }}</h3>
+                <p class="text-sm text-slate-600">Department: {{ teacher.department|default:"General" }}</p>
+                <p class="text-sm text-slate-600">Work email: {{ teacher.work_email|default:"Not provided" }}</p>
+                <p class="text-sm text-slate-600">Phone: {{ teacher.phone_number|default:"Not provided" }}</p>
+            </article>
+            {% empty %}
+            <p class="px-5 py-6 text-sm text-slate-500">No approved teachers are available.</p>
+            {% endfor %}
+        </div>
+    </section>
 </div>
 {% endblock %}

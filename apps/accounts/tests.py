@@ -23,6 +23,7 @@ from apps.accounts.management.commands import migrate_staging
 from apps.calendarapp.models import CalendarEvent
 from apps.grades.models import Grade
 from apps.leadership.models import LeadershipResource
+from apps.reports.models import BiWeeklyReport, ReportingPeriod
 from apps.students.models import FinancialRecord, Payment, StudentProfile
 from apps.teachers.models import TeacherProfile
 from aspireacademy.media_views import serve_media
@@ -364,11 +365,11 @@ class DirectorSecurityTests(TestCase):
                 response = self.client.get(url)
                 self.assertIn(response.status_code, (302, 403, 404))
 
-    def test_director_cannot_read_leadership_or_private_media(self):
+    def test_director_cannot_read_private_media(self):
         self.client.login(username='security-director', password='password123')
 
         resources = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(resources.status_code, 403)
+        self.assertEqual(resources.status_code, 200)
 
         self.assertEqual(
             self.client.get(reverse('serve_media', args=['leadership_private/secret.pdf'])).status_code,
@@ -402,9 +403,13 @@ class DirectorRevocationTests(TestCase):
         self.resource = LeadershipResource.objects.create(
             title='Test policy',
             category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
             resource_type=LeadershipResource.TYPE_DOCUMENT,
             document=SimpleUploadedFile('policy.pdf', b'%PDF-1.7\nexample'),
         )
+        reviewer = User.objects.create_user(username='revocation-reviewer')
+        AdminProfile.objects.create(user=reviewer, approved=True)
+        self.resource.approve_director_release(reviewer)
         self.urls = [
             reverse('accounts:director_dashboard'),
             reverse('leadership:resources'),
@@ -419,11 +424,7 @@ class DirectorRevocationTests(TestCase):
         for url in self.urls:
             with self.subTest(stage='approved', url=url):
                 response = self.client.get(url)
-                expected = 403 if url in (
-                    reverse('leadership:resources'),
-                    reverse('leadership:open_document', args=[self.resource.pk]),
-                ) else 200
-                self.assertEqual(response.status_code, expected)
+                self.assertEqual(response.status_code, 200)
                 response.close()
         self.assertContains(self.client.get(reverse('calendar_index')), 'Private calendar test event')
         session_key = self.client.session.session_key
@@ -454,7 +455,7 @@ class DirectorRevocationTests(TestCase):
         AdminProfile.objects.create(user=self.director, approved=True)
         self.assertEqual(self.client.get(reverse('accounts:admin_dashboard')).status_code, 403)
         response = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.post(reverse('leadership:create_message'), {
             'title': 'Unauthorized',
             'category': 'operations',
@@ -535,6 +536,107 @@ class DirectorRevocationTests(TestCase):
         self.assertEqual(self.client.get(reverse('accounts:logout')).status_code, 302)
 
 
+class DirectorWorkspaceDetailsTests(TestCase):
+    def setUp(self):
+        director = User.objects.create_user(username='details-director')
+        DirectorProfile.objects.create(user=director, approved=True)
+        self.client.force_login(director)
+        self.student = StudentProfile.objects.create(
+            user=User.objects.create_user(username='details-student', first_name='Synthetic', last_name='Student'),
+            student_id='SYN-001', current_class='Form A', approved=True,
+        )
+        now = timezone.now()
+        self.period = ReportingPeriod.objects.create(
+            name='First reporting period', start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 14), term='term1', year=2026,
+            submission_opens=now, submission_deadline=now, approval_deadline=now,
+        )
+
+    def test_calendar_shows_global_event_details_but_not_class_events(self):
+        CalendarEvent.objects.create(
+            title='School-wide event', description='Synthetic event details',
+            start_date=date(2026, 3, 10), end_date=date(2026, 3, 12), is_global=True,
+        )
+        CalendarEvent.objects.create(
+            title='Class-only event', description='Private class details',
+            start_date=date(2026, 3, 11), end_date=date(2026, 3, 11),
+            target_class='Form A', is_global=False,
+        )
+        url = reverse('calendar_index')
+        response = self.client.get(url)
+        for value in ('School-wide event', 'Synthetic event details', 'Mar 10, 2026', 'Mar 12, 2026'):
+            self.assertContains(response, value)
+        self.assertNotContains(response, 'Class-only event')
+        self.assertNotContains(response, 'Private class details')
+        self.assertEqual(self.client.post(url, {'title': 'Unauthorized'}).status_code, 403)
+        self.assertEqual(CalendarEvent.objects.count(), 2)
+
+    def test_published_commentary_is_visible_but_other_report_data_is_not(self):
+        BiWeeklyReport.objects.create(
+            period=self.period, student=self.student, status='published',
+            content={
+                'strengths': 'Synthetic strength',
+                'subject_comments': {'Mathematics': 'Synthetic subject comment'},
+                'draft_academic_entries': {'Mathematics': 'SECRET SCORE'},
+            },
+            approval_notes='PRIVATE APPROVAL NOTE',
+        )
+        other_period = ReportingPeriod.objects.create(
+            name='Draft period', start_date=date(2026, 2, 1),
+            end_date=date(2026, 2, 14), term='term2', year=2026,
+            submission_opens=timezone.now(), submission_deadline=timezone.now(),
+            approval_deadline=timezone.now(),
+        )
+        BiWeeklyReport.objects.create(
+            period=other_period, student=self.student, status='draft',
+            content={'strengths': 'PRIVATE DRAFT'},
+        )
+        url = reverse('accounts:director_academic_reports')
+        response = self.client.get(url, {'year': '2026', 'term': 'term1'})
+        for value in ('Synthetic Student', 'SYN-001', 'Form A', 'First reporting period',
+                      'Synthetic strength', 'Synthetic subject comment'):
+            self.assertContains(response, value)
+        for value in ('PRIVATE DRAFT', 'SECRET SCORE', 'PRIVATE APPROVAL NOTE'):
+            self.assertNotContains(response, value)
+        self.assertIn('no-store', response['Cache-Control'])
+        response = self.client.get(url, {'term': 'term2'})
+        self.assertNotContains(response, 'Synthetic strength')
+        self.assertContains(response, 'No published reports match')
+        self.assertContains(self.client.get(url, {'year': 'not-a-year'}), 'Choose a valid reporting year.')
+        self.assertContains(self.client.get(url, {'term': 'invalid'}), 'Choose a valid term.')
+
+    def test_teacher_details_show_only_approved_staff(self):
+        approved = User.objects.create_user(username='details-teacher', first_name='Approved', last_name='Teacher')
+        TeacherProfile.objects.create(
+            user=approved, department='Science', approved=True,
+            work_email='teacher@example.test', phone_number='555-0101',
+        )
+        pending = User.objects.create_user(username='pending-teacher', first_name='Pending', last_name='Teacher')
+        TeacherProfile.objects.create(user=pending, department='Private Department', approved=False)
+        response = self.client.get(reverse('accounts:director_teacher_overview'))
+        for value in ('Approved Teacher', 'Science', 'teacher@example.test', '555-0101',
+                      'Class allocations are not available'):
+            self.assertContains(response, value)
+        self.assertNotContains(response, 'Pending Teacher')
+        self.assertNotContains(response, 'Private Department')
+        self.assertIn('no-store', response['Cache-Control'])
+
+    def test_published_reports_are_paginated_without_losing_filters(self):
+        for index in range(26):
+            student = StudentProfile.objects.create(
+                user=User.objects.create_user(username=f'pagination-student-{index}'),
+                student_id=f'PAGE-{index}', current_class='Form A', approved=True,
+            )
+            BiWeeklyReport.objects.create(period=self.period, student=student, status='published')
+        url = reverse('accounts:director_academic_reports')
+        response = self.client.get(url, {'year': '2026', 'term': 'term1'})
+        self.assertContains(response, 'Page 1 of 2')
+        self.assertContains(response, 'year=2026&amp;term=term1&amp;page=2')
+        response = self.client.get(url, {'year': '2026', 'term': 'term1', 'page': 2})
+        self.assertContains(response, 'Page 2 of 2')
+        self.assertEqual(len(response.context['reports_page']), 1)
+
+
 class AccountsTests(TestCase):
     def setUp(self):
         self.client = Client()
@@ -552,7 +654,7 @@ class AccountsTests(TestCase):
         self.assertEqual(dashboard.status_code, 200)
         self.assertContains(dashboard, 'Welcome, Director')
         self.assertContains(dashboard, 'Leadership Resources')
-        self.assertContains(dashboard, 'Temporarily unavailable pending an access policy review.')
+        self.assertContains(dashboard, 'Open Resources')
         self.assertContains(dashboard, 'School Calendar')
         self.assertContains(dashboard, 'Academic Reports')
         self.assertContains(dashboard, 'Teacher Overview')

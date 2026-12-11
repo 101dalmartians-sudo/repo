@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import secrets
+from contextlib import nullcontext
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -101,7 +102,7 @@ class LeadershipResource(models.Model):
                     kwargs['update_fields'] = set(update_fields) | review_fields
         super().save(*args, **kwargs)
 
-    def _director_content_digest(self):
+    def _director_content_digest(self, document=None):
         metadata = {
             'title': self.title,
             'category': self.category,
@@ -115,8 +116,10 @@ class LeadershipResource(models.Model):
         if self.resource_type == self.TYPE_DOCUMENT:
             if not self.document:
                 raise ValidationError('The document is unavailable for review.')
-            with self.document.open('rb') as document:
-                for chunk in iter(lambda: document.read(65536), b''):
+            source = nullcontext(document) if document is not None else self.document.open('rb')
+            with source as content:
+                content.seek(0)
+                for chunk in iter(lambda: content.read(65536), b''):
                     digest.update(chunk)
         elif self.resource_type != self.TYPE_MESSAGE or not self.content.strip():
             raise ValidationError('The resource content is unavailable for review.')
@@ -141,7 +144,7 @@ class LeadershipResource(models.Model):
         self.director_review_digest = digest
         self.save(update_fields=['director_reviewed_by', 'director_reviewed_at', 'director_review_digest'])
 
-    def eligible_for_director(self, user):
+    def eligible_for_director(self, user, document=None):
         from apps.accounts.models import DirectorProfile
 
         if not user.is_authenticated or not self.pk:
@@ -155,7 +158,9 @@ class LeadershipResource(models.Model):
         if not DirectorProfile.objects.filter(user=user, approved=True, user__is_active=True).exists():
             return False
         try:
-            return secrets.compare_digest(resource.director_review_digest, resource._director_content_digest())
+            return secrets.compare_digest(
+                resource.director_review_digest, resource._director_content_digest(document),
+            )
         except (OSError, ValidationError):
             logger.warning('Director resource review verification failed for resource %s.', self.pk)
             return False

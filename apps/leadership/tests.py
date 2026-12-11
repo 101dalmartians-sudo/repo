@@ -1,5 +1,6 @@
 import os
 import tempfile
+from unittest.mock import patch
 
 from django.contrib.auth.models import Permission, User
 from django.contrib.admin.models import LogEntry
@@ -41,7 +42,7 @@ class LeadershipResourceTests(TestCase):
             password='password123',
         )
 
-    def test_director_cannot_access_leadership(self):
+    def test_director_can_access_empty_leadership_without_management_controls(self):
         director = User.objects.create_user(
             username='director-user',
             password='password123',
@@ -50,7 +51,9 @@ class LeadershipResourceTests(TestCase):
         self.client.login(username='director-user', password='password123')
 
         response = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'No reviewed non-financial resources are available yet.')
+        self.assertNotContains(response, 'Add a document')
 
     def test_director_cannot_open_documents_regardless_of_category(self):
         director = User.objects.create_user(username='director-finance', password='password123')
@@ -71,12 +74,15 @@ class LeadershipResourceTests(TestCase):
         )
         self.client.login(username='director-finance', password='password123')
         response = self.client.get(reverse('leadership:resources'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Financial document')
+        self.assertNotContains(response, 'Financial message')
+        self.assertNotContains(response, 'Misclassified financial document')
         for resource in (finance, governance):
             with self.subTest(category=resource.category):
                 self.assertEqual(
                     self.client.get(reverse('leadership:open_document', args=[resource.pk])).status_code,
-                    403,
+                    404,
                 )
 
         self.client.login(username='leadership-admin', password='password123')
@@ -103,7 +109,7 @@ class LeadershipResourceTests(TestCase):
         self.assertTrue(resource.eligible_for_director(director))
 
         self.client.force_login(director)
-        self.assertEqual(self.client.get(reverse('leadership:resources')).status_code, 403)
+        self.assertContains(self.client.get(reverse('leadership:resources')), resource.title)
         profile.approved = False
         profile.save(update_fields=['approved'])
         self.assertFalse(resource.eligible_for_director(director))
@@ -148,7 +154,7 @@ class LeadershipResourceTests(TestCase):
         LeadershipResource.objects.filter(pk=resource.pk).update(title='Changed via bulk update')
         self.assertFalse(resource.eligible_for_director(director))
 
-    def test_admin_can_record_and_revoke_review_without_enabling_director_access(self):
+    def test_admin_can_record_and_revoke_director_release(self):
         resource = LeadershipResource.objects.create(
             title='Policy review', category='governance',
             director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
@@ -162,7 +168,7 @@ class LeadershipResourceTests(TestCase):
             'action': 'approve_director_release',
             '_selected_action': [str(resource.pk)],
         }, follow=True)
-        self.assertContains(response, 'Director access remains disabled.')
+        self.assertContains(response, 'reviewed and released to approved Directors.')
         resource.refresh_from_db()
         self.assertTrue(resource.eligible_for_director(director))
         self.unapproved_admin.is_staff = True
@@ -185,7 +191,65 @@ class LeadershipResourceTests(TestCase):
         self.assertFalse(resource.eligible_for_director(director))
         self.assertEqual(LogEntry.objects.filter(object_id=str(resource.pk)).count(), 2)
         self.client.force_login(director)
-        self.assertEqual(self.client.get(reverse('leadership:resources')).status_code, 403)
+        self.assertNotContains(self.client.get(reverse('leadership:resources')), resource.title)
+
+    def test_director_only_sees_and_opens_reviewed_unchanged_resources(self):
+        director = User.objects.create_user(username='released-director', password='password123')
+        DirectorProfile.objects.create(user=director, approved=True)
+        reviewed = LeadershipResource.objects.create(
+            title='Reviewed policy', category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('reviewed-policy.pdf', b'%PDF-1.7\nreviewed'),
+        )
+        reviewed.approve_director_release(self.admin)
+        unreviewed = LeadershipResource.objects.create(
+            title='Unreviewed policy', category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('unreviewed-policy.pdf', b'%PDF-1.7\nunreviewed'),
+        )
+        self.client.force_login(director)
+        response = self.client.get(reverse('leadership:resources'))
+        self.assertContains(response, reviewed.title)
+        self.assertNotContains(response, unreviewed.title)
+        self.assertNotContains(response, 'Add a document')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        response = self.client.get(reverse('leadership:open_document', args=[reviewed.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.7\nreviewed')
+        response.close()
+        self.assertEqual(self.client.get(reverse('leadership:open_document', args=[unreviewed.pk])).status_code, 404)
+        with open(reviewed.document.path, 'wb') as document:
+            document.write(b'%PDF-1.7\nchanged')
+        self.assertNotContains(self.client.get(reverse('leadership:resources')), reviewed.title)
+        self.assertEqual(self.client.get(reverse('leadership:open_document', args=[reviewed.pk])).status_code, 404)
+
+    def test_director_receives_verified_snapshot_if_stored_file_changes(self):
+        director = User.objects.create_user(username='snapshot-director')
+        DirectorProfile.objects.create(user=director, approved=True)
+        resource = LeadershipResource.objects.create(
+            title='Reviewed snapshot', category='governance',
+            director_classification=LeadershipResource.DIRECTOR_NON_FINANCIAL,
+            resource_type=LeadershipResource.TYPE_DOCUMENT,
+            document=SimpleUploadedFile('snapshot.pdf', b'%PDF-1.7\nreviewed'),
+        )
+        resource.approve_director_release(self.admin)
+        original_check = LeadershipResource.eligible_for_director
+
+        def verify_then_modify(item, user, document=None):
+            eligible = original_check(item, user, document)
+            if document is not None:
+                with open(item.document.path, 'wb') as stored_file:
+                    stored_file.write(b'%PDF-1.7\nunreviewed')
+            return eligible
+
+        self.client.force_login(director)
+        with patch.object(LeadershipResource, 'eligible_for_director', verify_then_modify):
+            response = self.client.get(reverse('leadership:open_document', args=[resource.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.7\nreviewed')
+        response.close()
 
     def test_only_approved_admins_can_open_the_resources_page(self):
         self.client.login(username='student-user', password='password123')

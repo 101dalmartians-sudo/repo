@@ -82,13 +82,19 @@ most 10 MB and are served only through the authenticated document view; public
 media serving blocks the leadership document storage directory. Replaced or
 deleted document files are removed after the database change commits, unless
 another leadership resource still references the same stored file.
-Director access to all Leadership resources is temporarily disabled pending
-approval of a safer document-access policy. The Administrator can classify
-resources in Django Admin and record or revoke a content review using the
-resource actions. Reviews store the reviewer, time and a content digest; normal
-changes invalidate the review. These records do not enable Director access.
-Classification requires human review and cannot prove that a document contains
-no financial information.
+Approved Directors have read-only access to resources individually classified
+as non-financial and reviewed by an approved Administrator in Django Admin.
+Unreviewed, archived, Finance-category and changed resources remain unavailable.
+Reviews store the reviewer, time and a content digest; normal changes invalidate
+the review and the digest is checked when listing or opening a resource.
+Administrators must review the entire content before release: classification
+cannot prove that a document contains no financial information. Existing
+resources are not automatically released.
+The Director reports workspace shows published student identifiers and teacher
+commentary, but not grades, attendance or approval notes. The teacher workspace
+shows approved teachers' names, departments and contact details; authoritative
+class allocations are not currently available. Calendar access remains limited
+to school-wide events.
 Assignment attachments are also served through their authorized view rather
 than the public media URL. Production storage and proxy rules must enforce the
 same restrictions.

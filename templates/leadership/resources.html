@@ -165,7 +165,7 @@
             {% endfor %}
         </div>
         {% else %}
-        <p class="px-5 py-8 text-sm text-slate-500 sm:px-6">No published resources yet.</p>
+        <p class="px-5 py-8 text-sm text-slate-500 sm:px-6">{% if can_manage_leadership %}No published resources yet.{% else %}No reviewed non-financial resources are available yet.{% endif %}</p>
         {% endif %}
     </section>
 </div>

@@ -8,6 +8,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.urls import reverse
 from django.http import HttpResponseForbidden, HttpResponseRedirect
 from django.contrib.auth.models import User
+from django.core.paginator import Paginator
 
 from decimal import Decimal
 
@@ -150,6 +151,7 @@ def director_dashboard(request):
 
 
 @login_required
+@never_cache
 def director_academic_reports(request):
     if not hasattr(request.user, 'director_profile') or not request.user.director_profile.approved:
         return redirect('accounts:accounts_home')
@@ -157,21 +159,46 @@ def director_academic_reports(request):
     from apps.reports.models import BiWeeklyReport, ReportingPeriod
 
     published_reports = BiWeeklyReport.objects.select_related(
-        'period'
-    ).filter(status='published').order_by('-published_at', '-created_at')[:100]
+        'period', 'student', 'student__user'
+    ).filter(status='published').order_by('-published_at', '-created_at', '-pk')
+    periods = ReportingPeriod.objects.filter(
+        reports__status='published',
+    ).distinct().order_by('-year', '-start_date')
+    years = list(periods.order_by('-year').values_list('year', flat=True).distinct())
+    year = request.GET.get('year', '')
+    term = request.GET.get('term', '')
+    valid_terms = {'term1', 'term2', 'term3'}
+    filter_error = ''
+    if year and (len(year) != 4 or not year.isascii() or not year.isdigit() or int(year) not in years):
+        filter_error = 'Choose a valid reporting year.'
+    elif term and term not in valid_terms:
+        filter_error = 'Choose a valid term.'
+    else:
+        if year:
+            published_reports = published_reports.filter(period__year=int(year))
+        if term:
+            published_reports = published_reports.filter(period__term=term)
+    if filter_error:
+        published_reports = published_reports.none()
 
     return render(request, 'accounts/director_academic_reports.html', {
-        'published_reports': published_reports,
-        'periods': ReportingPeriod.objects.filter(is_published=True).order_by('-year', '-start_date')[:12],
+        'reports_page': Paginator(published_reports, 25).get_page(request.GET.get('page')),
+        'years': years,
+        'selected_year': year,
+        'selected_term': term,
+        'filter_error': filter_error,
     })
 
 
 @login_required
+@never_cache
 def director_teacher_overview(request):
     if not hasattr(request.user, 'director_profile') or not request.user.director_profile.approved:
         return redirect('accounts:accounts_home')
 
-    teachers = TeacherProfile.objects.filter(approved=True)
+    teachers = TeacherProfile.objects.filter(approved=True).select_related('user').order_by(
+        'user__last_name', 'user__first_name', 'user__username',
+    )
     department_rows = [
         {
             'department': department,
@@ -183,6 +210,7 @@ def director_teacher_overview(request):
         'department_rows': department_rows,
         'approved_teacher_count': teachers.count(),
         'approved_student_count': StudentProfile.objects.filter(approved=True).count(),
+        'teachers': teachers,
     })
 
 
